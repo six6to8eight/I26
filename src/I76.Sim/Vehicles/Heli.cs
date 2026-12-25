@@ -23,12 +23,47 @@ public sealed class HeliState
     /// <summary>Not the original's: a contact record was held this frame (any collision brings it down).</summary>
     public bool Touched;
 
+    // I26, not the original's: the new flight model's state for a human's Phantom (PilotFlight, docs/pilot-flight.md). The AI never reads it.
+    /// <summary>The heading (rad, 0 along +z): the nose no longer simply follows the travel. Taken from the body when first flown (<see cref="HasYaw"/>).</summary>
+    public float Yaw;
+    public bool HasYaw;
+    /// <summary><see cref="PilotFlight.Flying"/> or <see cref="PilotFlight.SettingDown"/> (the ignition key turned in the air).</summary>
+    public byte Phase;
+    /// <summary>The commanded airspeed (m/s).</summary>
+    public float Air;
+    /// <summary>The vertical speed (m/s).</summary>
+    public float Climb;
+    /// <summary>The climb control this tick: +1 climb (Shift Up held), −1 descend (Shift Down held), 0 neither.</summary>
+    public sbyte Lift;
+    /// <summary>
+    /// The Phantom's e-brake maneuver (PilotFlight.Maneuver: 0 none): its time in (s), the flight path's pitch (rad, past
+    /// ±π/2 in a loop) and roll (rad) it flies, the loop's radius (m), the roll's side (±1), and the cooldown before the next (s).
+    /// </summary>
+    public byte Move;
+    public float MoveT, MovePitch, MoveRoll, MoveR, MoveDir, MoveCool;
+    /// <summary>The flares' time left (s): while it runs heat-seekers find nothing hot and radar missiles let go (Combat).</summary>
+    public float FlareT;
+    /// <summary>
+    /// I26 Enhanced Flight (PilotFlight.Free*, docs/pilot-flight.md): this tick's switches (on, assists, level, aim), the pitch and roll
+    /// inputs (−1..+1, + nose up, + roll left) and the aim's world heading and pitch (rad). Written every tick, as <see cref="Lift"/>.
+    /// </summary>
+    public byte Free;
+    public float PitchIn, RollIn, AimYaw, AimPitch;
+    /// <summary>Enhanced Flight's attitude in the air: the nose and the roof (unit, square); <see cref="HasAtt"/> false takes them from the body.</summary>
+    public Vector3 Nose, Roof;
+    public bool HasAtt;
+    /// <summary>Enhanced Flight: the ground pull-up flew this tick (the HUD's PULL UP).</summary>
+    public bool PullUp;
+
     /// <summary>The helicopter's post-load: the pool from the front armour.</summary>
     public void SetPool(int hp)
     {
         Hp = MaxHp = hp;
         InvMax = 1f / hp;
     }
+
+    /// <summary>A copy, for flying a scratch aircraft ahead (the carpet sight's prediction, Combat.CarpetPreview).</summary>
+    public HeliState Clone() => (HeliState)MemberwiseClone();
 
     /// <summary>The health percentage, type 9.</summary>
     public float HealthPercent => MaxHp >= 1 ? Hp * InvMax * 100f : 100f;
@@ -61,14 +96,19 @@ public static class HeliStep
     public const float Thrust = 20.2f, Drag = 0.00155f, Gravity = -9.8f, TakeOffHeight = 20f;
 
     /// <summary>The helicopter's update: a contact brings it down; throttle takes it off; the flight model; the crash.</summary>
-    public static void Frame(Vehicle v, IGround ground, float dt, bool isPlayer, IHeliDamage? damage)
+    /// <param name="pilot">I26: the new flight model is on (<see cref="SimWorld.PilotFlight"/>): a human's Phantom flies <see cref="PilotFlight"/> until it is shot down.</param>
+    public static void Frame(Vehicle v, IGround ground, float dt, bool isPlayer, IHeliDamage? damage, bool pilot = false)
     {
         var h = v.Heli!;
         if (h.Touched && ((uint)v.Flags & 0x8020) == 0) { h.Hp = 0; damage?.ShootDown(v); }
         h.Touched = false;
         if ((v.Flags & VehicleFlags.Dead) != 0) return;
-        if ((v.Flags & Landed) != 0 && v.Throttle > 0.0001f) TakeOff(v);
-        Fly(v, ground, dt, isPlayer);
+        if (pilot && isPlayer && (v.Flags & Falling) == 0 && PilotFlight.Flies(v)) PilotFlight.Fly(v, ground, dt);
+        else
+        {
+            if ((v.Flags & Landed) != 0 && v.Throttle > 0.0001f) TakeOff(v);
+            Fly(v, ground, dt, isPlayer);
+        }
         if ((v.Flags & VehicleFlags.Dead) != 0) damage?.Crash(v);
     }
 

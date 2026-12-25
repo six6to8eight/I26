@@ -86,6 +86,7 @@ public sealed partial class SimSession
         Script = script;
         Options = options ?? SessionOptions.SinglePlayer;
         World.Far = Options.Far;
+        World.PilotFlight = Options.PilotFlight;
         World.Step.ScriptDrives = CutsceneOf;   // the keys' lock is the pull's gate too
         // isKeypress latches the key for the frame: every thread polling it this tick sees it
         if (script is not null) script.Host.SkipKey = () => _skip;
@@ -389,6 +390,24 @@ public sealed partial class SimSession
             p.Steer = steer;
         }
         p.Handbrake = i.Has(CarButtons.EBrake) ? 1 : 0;
+        if (World.PilotFlight && p.Heli is { } h && PilotFlight.Flies(p)) PilotControls(h, i);
+    }
+
+    /// <summary>
+    /// I26: the new flight model's own controls for a Phantom (docs/pilot-flight.md): the climb keys and Enhanced Flight's.
+    /// Written every tick, as the throttle and steer are.
+    /// </summary>
+    private static void PilotControls(HeliState h, CarInput i)
+    {
+        h.Lift = (sbyte)((i.Has(CarButtons.Climb) ? 1 : 0) - (i.Has(CarButtons.Descend) ? 1 : 0));
+        // Enhanced Flight: its switches and axes (all zero without it, so the Phantom flies the height hold)
+        bool free = i.Has(CarButtons.Flight);
+        h.Free = !free ? (byte)0 : (byte)(PilotFlight.FreeOn | (i.Has(CarButtons.FlightAssist) ? PilotFlight.FreeAssist : 0)
+            | (i.Has(CarButtons.FlightLevel) ? PilotFlight.FreeLevel : 0) | (i.Has(CarButtons.FlightAim) ? PilotFlight.FreeAim : 0));
+        h.PitchIn = free ? System.Math.Clamp(i.Pitch / 32767f, -1f, 1f) : 0;
+        h.RollIn = free ? System.Math.Clamp(i.Roll / 32767f, -1f, 1f) : 0;
+        h.AimYaw = free ? i.AimYaw * (MathF.PI / 32768f) : 0;
+        h.AimPitch = free ? i.AimPitch * (MathF.PI / 32768f) : 0;
     }
 
     private static readonly bool[][] KeySets = Enumerable.Range(0, 32).Select(k => Enumerable.Range(0, 5).Select(i => (k & 1 << i) != 0).ToArray()).ToArray();
@@ -402,7 +421,13 @@ public sealed partial class SimSession
     {
         if (d.State.Armed is not { } arm || CutsceneOf(d.Car)) return;
         // a wrecked car's guns stay silent, whatever the keys say (#109: a held trigger killed from the grave)
-        if ((d.Car.Flags & VehicleFlags.Dead) != 0) { foreach (var w in arm.Weapons) w.Trigger = false; return; }
+        // I26: the Phantom's guns are held through its aerobatics
+        if ((d.Car.Flags & VehicleFlags.Dead) != 0 || PilotFlight.HoldFire(d.Car))
+        {
+            foreach (var w in arm.Weapons) w.Trigger = false;
+            foreach (var hg in arm.Handguns) if (hg is not null) hg.Trigger = false;
+            return;
+        }
         var arms = d.Car.Arms;
         bool cockpit = d.Input.Has(CarButtons.Cockpit);
         bool fire = d.State.Fire;

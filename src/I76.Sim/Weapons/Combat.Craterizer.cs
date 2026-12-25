@@ -140,7 +140,7 @@ public sealed partial class Combat
     {
         if (_cosmetic) return;
         foreach (var b in Rounds)
-            if (b.Kind == CraterKind && b != self && b.Life > ChainDelay && Vector3.DistanceSquared(b.Pos, at) < reach * reach) b.Life = ChainDelay;
+            if (b.Kind == CraterKind && b.AirDrop == 0 && b != self && b.Life > ChainDelay && Vector3.DistanceSquared(b.Pos, at) < reach * reach) b.Life = ChainDelay;
     }
 
     /// <summary>
@@ -154,7 +154,7 @@ public sealed partial class Combat
         if (dd < 1e-12f) return null;
         foreach (var b in Rounds)
         {
-            if (b.Kind != CraterKind || b == shot || (b.Shooter == shot.Shooter && b.Age < 1f)) continue;
+            if (b.Kind != CraterKind || b.AirDrop != 0 || b == shot || (b.Shooter == shot.Shooter && b.Age < 1f)) continue;
             var c = b.Pos + b.Rot.Up * BombLift;
             var m = p0 - c;
             float bq = Vector3.Dot(m, d), cq = Vector3.Dot(m, m) - BombRadius * BombRadius;

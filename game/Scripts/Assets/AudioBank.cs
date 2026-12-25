@@ -17,10 +17,12 @@ public sealed class AudioBank(AssetVfs vfs)
 
     public AudioStream? Get(string name, bool loop = false)
     {
-        bool hifi = HiFiAudio.Enabled && HiFiAudio.Installed;
+        // I26: the Phantom's made sounds (JetLoop.Effect) have no HiFi Audio counterpart
+        bool made = JetLoop.IsEffect(name);
+        bool hifi = !made && HiFiAudio.Enabled && HiFiAudio.Installed;
         var key = name + (loop ? "#loop" : "") + (hifi ? "#hifi" : "");
         if (_cache.TryGetValue(key, out var s)) return s;
-        var pcm = SoundFiles.Read(vfs, name);
+        var pcm = made ? JetLoop.Effect(vfs, name) : SoundFiles.Read(vfs, name);
         // a pack replaces only sounds the game has: one the install lacks stays silent
         s = pcm is null ? null : (hifi ? HiFiAudio.Load(name, vfs.Install.IsNitro, loop, pcm.Seconds) : null) ?? ToStream(pcm, loop);
         return _cache[key] = s;
@@ -50,6 +52,20 @@ public sealed class AudioBank(AssetVfs vfs)
         return _cache[key] = s;
     }
 
+    private (AudioStream Roar, AudioStream Whine, AudioStream Thunder)? _jet;
+    private bool _jetMade;
+
+    /// <summary>I26: the Phantom's jet, its exhaust and turbine loops, made once from the install's sounds (<see cref="JetLoop"/>); null without them.</summary>
+    public (AudioStream Roar, AudioStream Whine, AudioStream Thunder)? Jet()
+    {
+        if (!_jetMade)
+        {
+            _jetMade = true;
+            if (JetLoop.Make(vfs) is var (roar, whine, thunder) && ToStream(roar, loop: true) is { } r && ToStream(whine, loop: true) is { } w && ToStream(thunder, loop: true) is { } th) _jet = (r, w, th);
+        }
+        return _jet;
+    }
+
     /// <summary>Whether the stream repeats by itself (a sound fetched with loop: true).</summary>
     public static bool Loops(AudioStream? s) => s switch
     {
@@ -62,7 +78,14 @@ public sealed class AudioBank(AssetVfs vfs)
 
     /// <summary>The sound's priority and how many voices of it may play at once (<see cref="SoundFiles.Limits"/>).</summary>
     public (int Priority, int MaxVoices) Limits(string name) =>
-        _limits.TryGetValue(name, out var l) ? l : _limits[name] = SoundFiles.Limits(vfs, name);
+        _limits.TryGetValue(name, out var l) ? l : _limits[name] = name.ToLowerInvariant() switch
+        {
+            // I26: the made sounds overlap as they are meant to (a salvo's flares, a stick's bombs); the burner's lighting once
+            JetLoop.FlareSound => (55, 8),
+            JetLoop.BombSound => (55, 6),
+            JetLoop.BurnerSound => (60, 1),
+            _ => SoundFiles.Limits(vfs, name),
+        };
 
     /// <summary>The sound's GAS0 volume in percent (<see cref="SoundFiles.Volume(AssetVfs, string)"/>).</summary>
     public int Volume(string name) => SoundFiles.Volume(vfs, name);

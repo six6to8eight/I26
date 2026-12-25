@@ -458,6 +458,13 @@ public sealed partial class MeleeScreen
         Shell.Settings.Save();
     }
 
+    /// <summary>The host form's New Flight Model (the port's): the players' Phantoms fly the new flight model (off: every aircraft the original's).</summary>
+    private void ToggleFlightModel()
+    {
+        Shell.Settings.HostFlightModel = !Shell.Settings.HostFlightModel;
+        Shell.Settings.Save();
+    }
+
     /// <summary>The host form's Car Reset (the port's): whether the game's players may press the reset-upright key (X) to put their car back on the terrain, upright and still.</summary>
     private void ToggleCarReset()
     {
@@ -705,6 +712,7 @@ public sealed partial class MeleeScreen
         _ignitionWas = Shell.Settings.IgnitionStaysOn;
         _turrets1997Was = Shell.Settings.HostTurrets1997;
         _smoothWas = Shell.Settings.HostSmoothTerrain;
+        _flightModelWas = Shell.Settings.HostFlightModel;
         _scoreWas = (_scoreOn, _maxScore);
         var was = (_teamPlay, _limit, _limitAt, _inviteOnly, _bots, _botSkill, Shell.Settings.ShareMaps, Shell.Settings.HiddenContent, Shell.Settings.CarReset, Shell.Settings.CbRadio, Shell.Settings.HostCrosshair);
         int wasRate = _rate;
@@ -716,7 +724,7 @@ public sealed partial class MeleeScreen
     private (bool On, int Max) _scoreWas;
     private float _coopDamageWas;
     private int _coopScaleWas;
-    private bool _rollingWas, _ignitionWas, _turrets1997Was, _smoothWas;
+    private bool _rollingWas, _ignitionWas, _turrets1997Was, _smoothWas, _flightModelWas;
 
     private void OptionsPopupWith((bool, int, int, bool, int, I76.Sim.Missions.BotSkill, bool, bool, bool, bool, bool) was, int wasRate, List<string> wasCars)
     {
@@ -745,6 +753,7 @@ public sealed partial class MeleeScreen
                     if (Shell.Settings.IgnitionStaysOn != _ignitionWas) ToggleIgnition();
                     if (Shell.Settings.HostTurrets1997 != _turrets1997Was) ToggleTurrets1997();
                     if (Shell.Settings.HostSmoothTerrain != _smoothWas) ToggleSmoothTerrain();
+                    if (Shell.Settings.HostFlightModel != _flightModelWas) ToggleFlightModel();
                 }
                 Draw();
             },
@@ -778,8 +787,11 @@ public sealed partial class MeleeScreen
     /// <summary>GAME OPTIONS' TURRETS: the build whose turret slew the game plays (the popup's value line is short: 1998 or 1997 CD).</summary>
     private OptionRow TurretsRow => new("TURRETS:", true, false, HostFormArt.TurretsShort(Shell.Settings.HostTurrets1997), _ => ToggleTurrets1997());
 
-    /// <summary>GAME OPTIONS' SMOOTH TERRAIN (the port's): the smoothed terrain drawn and the cars on it, the host's decision for every player (on by default).</summary>
+    /// <summary>GAME OPTIONS' SMOOTH TERRAIN (the port's): the smoothed terrain drawn and the cars on it, the host's decision for every player (off by default).</summary>
     private OptionRow SmoothRow => new("SMOOTH TERRAIN", false, Shell.Settings.HostSmoothTerrain, "", _ => ToggleSmoothTerrain());
+
+    /// <summary>GAME OPTIONS' NEW FLIGHT MODEL (the port's): the players' Phantoms fly the new flight model, the host's decision for every player (on by default).</summary>
+    private OptionRow FlightModelRow => new("NEW FLIGHT MODEL", false, Shell.Settings.HostFlightModel, "", _ => ToggleFlightModel());
 
     private IReadOnlyList<OptionRow> OptionRows()
     {
@@ -803,6 +815,7 @@ public sealed partial class MeleeScreen
                 new("IGNITION STAYS ON", false, Shell.Settings.IgnitionStaysOn, "", _ => ToggleIgnition()),
                 TurretsRow,
                 SmoothRow,
+                FlightModelRow,
                 new("SIM RATE:", true, false, $"{_rate} Hz", d => _rate = StepRate(_rate, d)),
                 PhysicsRow,
             ];
@@ -847,6 +860,7 @@ public sealed partial class MeleeScreen
         rows.Add(TurretsRow);
         // the port's: the smoothed terrain drawn and the cars driving and colliding on it (docs/deviations.md; on by default)
         rows.Add(SmoothRow);
+        rows.Add(FlightModelRow);
         // the port's: players the server drives (docs/multiplayer.md "Bots"), up to the free seats, and how well
         rows.Add(new("BOTS:", true, false, $"{Math.Min(_bots, MaxBots):00}", d => _bots = Math.Clamp(Math.Min(_bots, MaxBots) + d, 0, MaxBots)));
         rows.Add(new("BOT SKILL:", true, false, _botSkill.ToString(), d => _botSkill = (I76.Sim.Missions.BotSkill)(((int)_botSkill + d + 3) % 3)));
@@ -942,7 +956,7 @@ public sealed partial class MeleeScreen
                     Kind = Nitro && !Coop ? Types[_kind].Kind : null, Goal = NitroGoal.Goal, GoalValue = NitroGoal.Value, Minutes = NitroGoal.Minutes, CtfTeams = Types[_kind].Teams,
                     Restrictions = _restrictions, Hidden = Shell.Settings.HiddenContent, Turrets = _turrets, CarReset = Shell.Settings.CarReset, Cb = Shell.Settings.CbRadio, Crosshair = Shell.Settings.HostCrosshair,
                     Bots = Math.Min(_bots, MaxBots), BotSkill = _botSkill, BotCars = [.. _botCars.Take(Math.Min(_bots, MaxBots))], Rate = _rate,
-                    Coop = Coop, StoryCar = Coop && Shell.Settings.CoopOwnCar, CoopDamage = Coop ? Shell.Settings.CoopDamage : 1f, CoopScale = Coop ? Shell.Settings.CoopScale : 0, CoopRollingStart = Coop && Shell.Settings.CoopRollingStart, IgnitionStaysOn = Shell.Settings.IgnitionStaysOn, Turrets1997 = Shell.Settings.HostTurrets1997, SmoothTerrain = Shell.Settings.HostSmoothTerrain,
+                    Coop = Coop, StoryCar = Coop && Shell.Settings.CoopOwnCar, CoopDamage = Coop ? Shell.Settings.CoopDamage : 1f, CoopScale = Coop ? Shell.Settings.CoopScale : 0, CoopRollingStart = Coop && Shell.Settings.CoopRollingStart, IgnitionStaysOn = Shell.Settings.IgnitionStaysOn, Turrets1997 = Shell.Settings.HostTurrets1997, SmoothTerrain = Shell.Settings.HostSmoothTerrain, FlightModel = Shell.Settings.HostFlightModel,
                 },
             });
         }

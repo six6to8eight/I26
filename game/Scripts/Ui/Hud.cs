@@ -69,6 +69,11 @@ public partial class Hud : CanvasLayer
         // the crosshair under the 2D instrument panels, the target brackets over them, the handset over all
         if (Combat is not null && Origin is not null)
             AddChild(new ChaseCrosshair { Player = () => Car?.Invoke(), Combat = Combat, Origin = Origin, CarOf = CarOf, Pit = Pit, InCockpit = () => InCockpit?.Invoke() == true, Faithful = () => Faithful?.Invoke() == true, Name = "Crosshair" });
+            AddChild(new FlightReticle { Player = () => Car?.Invoke(), Origin = Origin, CarOf = CarOf, Faithful = () => Faithful?.Invoke() == true, Name = "FlightReticle" });
+        // I26: the Phantom's gunsight on its combining glass (its own checks: the player's Phantom, the 3D cockpit, facing ahead)
+        if (Combat is not null && Origin is not null)
+            AddChild(new PhantomSight { Player = () => Car?.Invoke(), Combat = Combat, Origin = Origin, InCockpit = () => InCockpit?.Invoke() == true, Pit = Pit,
+                Faithful = () => Faithful?.Invoke() == true, Name = "PhantomSight" });
         yield return null;
         if (Pit is not null) AddChild(_instruments = new ExtInstruments { Pit = Pit, InCockpit = () => InCockpit?.Invoke() == true, Name = "ExtInstruments", Visible = false,
             RowScale = () => ChaseScale?.Invoke() ?? (1f, 1f), Position = () => ChasePosition?.Invoke() ?? I76.Sim.Views.ChaseHudPosition.Original });
@@ -346,5 +351,98 @@ public partial class ChaseCrosshair : Control
             DrawRect(b.Grow(1f), border);
             DrawRect(b, col);
         }
+    }
+}
+
+/// <summary>
+/// I26 Enhanced Flight's marks (docs/pilot-flight.md), in the chase view and the cockpit: a circle where the mouse aim points, a small
+/// cross where the nose points, and a flashing PULL UP while the ground pull-up flies the plane. The modern look draws them soft, the
+/// 1997 look in plain pixels.
+/// </summary>
+public partial class FlightReticle : Control
+{
+    public required Func<Vehicle?> Player { get; init; }
+    public required Func<System.Numerics.Vector3> Origin { get; init; }
+    public Func<Vehicle, Node3D?>? CarOf { get; init; }
+    public Func<bool>? Faithful { get; init; }
+    /// <summary>How far ahead (m) the marks are placed: far enough that the view's offset from the plane hardly moves them.</summary>
+    private const float Reach = 1500f;
+    private double _t;
+
+    public override void _Ready()
+    {
+        AnchorRight = 1;
+        AnchorBottom = 1;
+        MouseFilter = MouseFilterEnum.Ignore;
+        TextureFilter = TextureFilterEnum.Nearest;
+    }
+
+    public override void _Process(double delta) { _t += delta; QueueRedraw(); }
+
+    public override void _Draw()
+    {
+        Notice();
+        if (Player() is not { } p || !EnhancedFlightInput.ActiveFor(p) || (p.Flags & HeliStep.Landed) != 0 && !EnhancedFlightInput.MouseAiming) return;
+        var cam = GetViewport().GetCamera3D();
+        if (cam is null) return;
+        var node = CarOf?.Invoke(p) is { } n && IsInstanceValid(n) ? n : null;
+        Vector3 at = node is not null ? node.GlobalPosition : I76.Game.Sim.Coords.ToGodot(p.Pos.ToVector3() - Origin());
+        Vector3 noseG = node is not null ? (node.GlobalTransform.Basis * I76.Game.Sim.Coords.ToGodot(System.Numerics.Vector3.UnitZ)).Normalized()
+            : I76.Game.Sim.Coords.ToGodot(p.Rot.Forward).Normalized();
+        bool old = Faithful?.Invoke() == true;
+        var size = GetViewportRect().Size;
+        float u = Mathf.Max(1f, size.Y / 480f);
+        var line = old ? new Color(0.35f, 1f, 0.35f) : new Color(0.95f, 0.95f, 0.95f, 0.6f);
+        var shade = old ? new Color(0, 0, 0, 0) : new Color(0, 0, 0, 0.25f);
+        float w = old ? 1f : Mathf.Max(1f, Mathf.Round(u));
+
+        if (Project(cam, at + noseG * Reach, size) is { } nose)
+        {
+            float k = Mathf.Round(4f * u);
+            if (!old) { DrawLine(nose + new Vector2(-k, 0), nose + new Vector2(k, 0), shade, w + 2); DrawLine(nose + new Vector2(0, -k), nose + new Vector2(0, k), shade, w + 2); }
+            DrawLine(nose + new Vector2(-k, 0), nose + new Vector2(k, 0), line, w);
+            DrawLine(nose + new Vector2(0, -k), nose + new Vector2(0, k), line, w);
+        }
+        if (EnhancedFlightInput.MouseAiming && !EnhancedFlightInput.FreeLook
+            && Project(cam, at + I76.Game.Sim.Coords.ToGodot(EnhancedFlightInput.AimDirection()) * Reach, size) is { } aim)
+        {
+            float r = Mathf.Round(9f * u);
+            if (!old) DrawArc(aim, r, 0, Mathf.Tau, 32, shade, w + 2, true);
+            DrawArc(aim, r, 0, Mathf.Tau, old ? 16 : 32, line, w, !old);
+        }
+        // PULL UP: the sim's ground pull-up this tick, flashing at 4 Hz
+        if (p.Heli is { PullUp: true } && (int)(_t * 8) % 2 == 0)
+        {
+            var font = ThemeDB.FallbackFont;
+            int fs = (int)Mathf.Round(18f * u);
+            const string text = "PULL UP";
+            var ts = font.GetStringSize(text, HorizontalAlignment.Left, -1, fs);
+            var o = new Vector2(Mathf.Round((size.X - ts.X) / 2), Mathf.Round(size.Y * 0.3f));
+            if (!old) font.DrawString(GetCanvasItem(), o + new Vector2(1, 1) * u, text, HorizontalAlignment.Left, -1, fs, new Color(0, 0, 0, 0.6f));
+            font.DrawString(GetCanvasItem(), o, text, HorizontalAlignment.Left, -1, fs, old ? new Color(1f, 0.2f, 0.2f) : new Color(1f, 0.3f, 0.25f, 0.95f));
+        }
+    }
+
+    private static Vector2? Project(Camera3D cam, Vector3 world, Vector2 size)
+    {
+        if (cam.IsPositionBehind(world)) return null;
+        var s = cam.UnprojectPosition(world);
+        return s.X < 0 || s.Y < 0 || s.X > size.X || s.Y > size.Y ? null : s.Round();
+    }
+
+    /// <summary>For two seconds after the horn key switched the flight mode in a Phantom: which mode it is in now.</summary>
+    private void Notice()
+    {
+        if (EnhancedFlightInput.ChangedAt == 0 || Time.GetTicksMsec() - EnhancedFlightInput.ChangedAt > 2000 || !EnhancedFlightInput.NewPhantom(Player())) return;
+        bool old = Faithful?.Invoke() == true;
+        var size = GetViewportRect().Size;
+        float u = Mathf.Max(1f, size.Y / 480f);
+        var font = ThemeDB.FallbackFont;
+        int fs = (int)Mathf.Round(16f * u);
+        string text = EnhancedFlightInput.Enabled ? "ENHANCED FLIGHT" : "STANDARD FLIGHT";
+        var ts = font.GetStringSize(text, HorizontalAlignment.Left, -1, fs);
+        var o = new Vector2(Mathf.Round((size.X - ts.X) / 2), Mathf.Round(size.Y * 0.22f));
+        if (!old) font.DrawString(GetCanvasItem(), o + new Vector2(1, 1) * u, text, HorizontalAlignment.Left, -1, fs, new Color(0, 0, 0, 0.6f));
+        font.DrawString(GetCanvasItem(), o, text, HorizontalAlignment.Left, -1, fs, old ? new Color(0.35f, 1f, 0.35f) : new Color(0.95f, 0.95f, 0.95f, 0.95f));
     }
 }

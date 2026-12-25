@@ -12,7 +12,7 @@ namespace I76.Sim
                 .Saved(nameof(Vehicles), nameof(Player), nameof(Humans), nameof(Step), nameof(Ai), nameof(Time), nameof(CameraRange))
                 .Saved(nameof(_smoothTerrain))
                 .Structural("the mission build's ground and rand stream (whose seed the session saves)", nameof(Ground), nameof(Rand))
-                .Structural("the session's options", nameof(Far))
+                .Structural("the session's options", nameof(Far), nameof(PilotFlight))
                 .Structural("the mission build's co-op flag", nameof(Coop))
                 .Structural("the damage model's and the game layer's hooks, set again by the build and the host", nameof(CarContact), nameof(External),
                     nameof(HeliDamage), nameof(ExternalFrame))

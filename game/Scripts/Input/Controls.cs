@@ -428,6 +428,20 @@ public static class Controls
     /// <summary>The chase camera's track_yaw_delta and track_pitch_delta rows, −1..+1 (the response's square kept): + turns as track_yaw_plus and track_pitch_plus do.</summary>
     public static (float Yaw, float Pitch) CameraAxes { get { PollAxes(); return (_axes.Yaw / 65536f, _axes.Pitch / 65536f); } }
 
+    /// <summary>
+    /// I26 Enhanced Flight: the first pad's left stick (x right, y down, −1..+1 with the response's square) and its click, read
+    /// whatever the rows are bound to (EnhancedFlightInput); zero without a pad.
+    /// </summary>
+    public static (float X, float Y, bool Click) FlightStick
+    {
+        get
+        {
+            PollAxes();
+            if (Pads.Count == 0 || Pads.IsGeneric(0)) return default;
+            return (Pads.Analog(0, "Left/Right") / 65536f, Pads.Analog(0, "Down/Up") / 65536f, Pads.Held(0, "Button9"));
+        }
+    }
+
     /// <summary>The same rows as the look stick's deflection, for the free look: x right, y down, −1..+1.</summary>
     public static (float X, float Y) LookStick { get { PollAxes(); return (-AxisControls.Deflection(_axes.Yaw), AxisControls.Deflection(_axes.Pitch)); } }
 }

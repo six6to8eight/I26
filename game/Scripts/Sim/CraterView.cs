@@ -26,6 +26,10 @@ public partial class CraterView : Node3D
     public required Func<Vector3, float> GroundAt { get; init; }
     public World.MissionBuilder? Builder { get; init; }
     public required Func<bool> Modern { get; init; }
+    /// <summary>How far the frame is into the next sim tick (CombatView's), for the falling carpet bombs.</summary>
+    public Func<float>? Alpha { get; init; }
+    /// <summary>A carpet bomb in the air is drawn larger than a dropped one, to read at the height it falls from.</summary>
+    private const float AirScale = 2.2f;
 
     private int _version = -1;
     private readonly Dictionary<int, Crater> _shown = [];
@@ -227,6 +231,21 @@ public partial class CraterView : Node3D
                 if (r.Kind != Combat.CraterKind) continue;
                 _live.Add(r);
                 if (!_bombs.TryGetValue(r, out var b)) _bombs[r] = b = MakeBomb();
+                if (r.AirDrop != 0)
+                {
+                    // I26: a Phantom's carpet bomb falling: between its ticks as the other rounds are, its length along its path, no fuse lamp
+                    float a = Alpha?.Invoke() ?? 1f;
+                    var step = r.Pos - r.PrevPos;
+                    var at = G(r.PrevPos + step * a);
+                    var along = step.LengthSquared() > 1e-6f ? Coords.ToGodot(step).Normalized() : Vector3.Down;
+                    var side = Mathf.Abs(along.Y) > 0.99f ? Vector3.Right : along.Cross(Vector3.Up).Normalized();
+                    // the bomb's cans lie along its local z: z along the path
+                    var basis = new Basis(side, along.Cross(side), along).Orthonormalized();
+                    b.Root.Transform = new Transform3D(basis.Scaled(Vector3.One * BombScale * AirScale), at);
+                    b.Lamp.MaterialOverride = _lampOff;
+                    if (b.Light is not null) b.Light.Visible = false;
+                    continue;
+                }
                 b.Root.Transform = new Transform3D(Coords.ToGodot(r.Rot.ToEngine()).Scaled(Vector3.One * BombScale), G(r.Pos));
                 double left = FuseLeft(r, b);
                 double period = left > 1.5 ? 0.8 : left > 0.6 ? 0.3 : 0.12;

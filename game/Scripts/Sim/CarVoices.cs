@@ -67,7 +67,8 @@ public sealed class CarVoices(SimDriver d)
         var player = d.Player;
         // the horn key (honk_horn, G): played every frame it is down, the car's horn file, a mode-2 voice (held, looping)
         bool honk = player?.Sim is { } pv && (pv.Flags & VehicleFlags.Dead) == 0 && !Controls.Suspended && d.InputHeld?.Invoke() != true
-            && !(d.Remote is null && d.Session.Cutscene) && Controls.Down("HONK_HORN");
+            && !(d.Remote is null && d.Session.Cutscene) && Controls.Down("HONK_HORN")
+            && !EnhancedFlightInput.NewPhantom(pv);   // I26: the new flight model's Phantom has no horn (the key switches Enhanced Flight)
         Held(ref _horn, honk, player, "Horn", honk && player?.Sim is { } hv ? HornName(hv) : null);
         // the wind: every view but the cockpit and the binoculars (kept going; both stop it)
         Held(ref _wind, player is not null && d.InCockpit?.Invoke() != true, player, "Wind", "adwind.wav");
@@ -78,7 +79,7 @@ public sealed class CarVoices(SimDriver d)
             if (c != player && (c.Sim.Flags & (VehicleFlags.Honking | VehicleFlags.Dead)) == VehicleFlags.Honking)
                 Once(_others, c.Sim, HornName(c.Sim), "RemoteHorn");
         // the AI's honk when blocked by a vehicle (1 in 4, PtableEscapes)
-        foreach (var v in d.World.Step.Honks) Once(_others, v, HornName(v), "AiHorn");
+        foreach (var v in d.World.Step.Honks) if (!EnhancedFlightInput.NewPhantom(v)) Once(_others, v, HornName(v), "AiHorn");
         // a ramp or bridge driven onto: no response, vvbo1.wav
         foreach (var v in d.World.Step.DriveOns) Once(_bumps, v, "vvbo1.wav", "RampThump");
 

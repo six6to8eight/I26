@@ -88,6 +88,8 @@ public sealed record NetLaunch(int Mode)
     public bool Turrets1997 { get; init; }
     /// <summary>Hosting: Smooth Terrain, the smoothed terrain drawn and the cars on it (GAME OPTIONS' SMOOTH TERRAIN; on).</summary>
     public bool SmoothTerrain { get; init; } = true;
+    /// <summary>Hosting: the new flight model for the players' Phantoms (GAME OPTIONS' NEW FLIGHT MODEL; off).</summary>
+    public bool FlightModel { get; init; }
     /// <summary>Hosting: the form's Bots, players the server drives (up to the free seats), and how well.</summary>
     public int Bots { get; init; }
     public I76.Sim.Missions.BotSkill BotSkill { get; init; } = I76.Sim.Missions.BotSkill.Normal;
@@ -1290,6 +1292,16 @@ public sealed class ShellSettings
     /// (<see cref="HostSmoothTerrain"/>); a savestate keeps its own.
     /// </summary>
     public bool SmoothTerrain { get; set; } = true;
+    /// <summary>
+    /// I26: Play Options' Flight Model (shell.cfg [port] flight_model = new | original, written either way; absent reads original): the new
+    /// flight model for a player's Phantom (docs/pilot-flight.md), or the original's for every aircraft, from the next mission start.
+    /// Offline only: a network game's is the host's (<see cref="HostFlightModel"/>).
+    /// </summary>
+    public bool FlightModel { get; set; }
+    /// <summary>The port's own: a hosted game's flight model (GAME OPTIONS' NEW FLIGHT MODEL; shell.cfg [port] host_flight_model, written either way; absent reads original).</summary>
+    public bool HostFlightModel { get; set; }
+    /// <summary>A flight model key's value (new, the default when absent or unreadable; original).</summary>
+    public static bool FlightModelFrom(string? stored) => stored?.Trim().ToLowerInvariant() == "new";
     /// <summary>The port's own: a mission's briefing plays while the mission builds, in either look (Play Options' Load During Briefing; [port] briefing_while_loading, on, written only when off). Off: the build behind the loading card, then the briefing, as the original's.</summary>
     public bool BriefingWhileLoading { get; set; } = true;
     /// <summary>
@@ -1299,8 +1311,26 @@ public sealed class ShellSettings
     public bool SkipIntro { get; set; }
     /// <summary>Skip Intro Movies from a file of settings version <paramref name="version"/> and its [port] skip_intro (null when absent): a file from before version 13 has none, so off.</summary>
     public static bool SkipIntroFrom(int version, bool? stored) => version >= 13 && stored == true;
+    /// <summary>
+    /// I26: Play Options' Enhanced Flight, Flight Invert Pitch and Flight Assists (shell.cfg [port] enhanced_flight, flight_invert,
+    /// flight_assists; settings version 14): the Phantom's arcade free flight (docs/pilot-flight.md). Off, not inverted, assists on.
+    /// </summary>
+    public bool EnhancedFlight { get; set; }
+    /// <summary>Enhanced Flight's three to the input (EnhancedFlightInput), as they load and as the rows change.</summary>
+    public void ApplyFlight() => (I76.Game.EnhancedFlightInput.Enabled, I76.Game.EnhancedFlightInput.Invert, I76.Game.EnhancedFlightInput.Assists) = (EnhancedFlight, FlightInvert, FlightAssists);
+    public bool FlightInvert { get; set; }
+    /// <summary>
+    /// I26: Play Options' Phantom Sight (shell.cfg [port] phantom_sight_modern, written only when on): the Phantom's cockpit gunsight
+    /// as the F-4's own lead-computing optical sight (red reticle on the combining glass; off, the default) or with modern symbols
+    /// added (a target box, a lead diamond, airspeed, height and heading). No version step: absent is the period sight.
+    /// </summary>
+    public bool PhantomSightModern { get; set; }
+    public bool FlightAssists { get; set; } = true;
+    /// <summary>Enhanced Flight's three from a file of settings version <paramref name="version"/>: before 14 there are none, so the defaults.</summary>
+    public static (bool On, bool Invert, bool Assists) FlightFrom(int version, bool? on, bool? invert, bool? assists) =>
+        version < 14 ? (false, false, true) : (on == true, invert == true, assists != false);
     /// <summary>The settings version <see cref="Save"/> writes.</summary>
-    public const int Version = 13;
+    public const int Version = 14;
     /// <summary>The port's own: the mouse wheel cycles weapons instead of zooming the external views (shell.cfg [port] wheel_cycle_weapon; off).</summary>
     public bool WheelCycleWeapon { get; set; }
     /// <summary>The port's own: Graphic Detail's Resolution (shell.cfg [port] resolution, "WxH", written only for a window size). Empty: the desktop, as the game starts.</summary>
@@ -1498,6 +1528,10 @@ public sealed class ShellSettings
         s.WheelCycleWeapon = (bool)c.GetValue("port", "wheel_cycle_weapon", false);
         // version 13 added Skip Intro Movies: older files have none, so it is off and the intro plays, as before
         s.SkipIntro = SkipIntroFrom(version, c.HasSectionKey("port", "skip_intro") ? (bool)c.GetValue("port", "skip_intro") : null);
+        // version 14 added Enhanced Flight: older files have none, so off (not inverted, assists on)
+        bool? Key(string k) => c.HasSectionKey("port", k) ? (bool)c.GetValue("port", k) : null;
+        (s.EnhancedFlight, s.FlightInvert, s.FlightAssists) = FlightFrom(version, Key("enhanced_flight"), Key("flight_invert"), Key("flight_assists"));
+        s.PhantomSightModern = Key("phantom_sight_modern") == true;
         // no version step: absent (a new player, or a file from before the key), on; the branch-era keyboard_steering key's "original" is off
         s.AssistedSteering = c.HasSectionKey("port", "assisted_steering")
             ? (bool)c.GetValue("port", "assisted_steering", true)
@@ -1527,6 +1561,8 @@ public sealed class ShellSettings
         s.Turrets1997 = (int)c.GetValue("port", "turret_slew", 1998) == 1997;
         s.HostTurrets1997 = (int)c.GetValue("port", "host_turret_slew", 1998) == 1997;
         // no version step: absent, on (the default; files from before wrote the keys only when on, and take the new default)
+        s.FlightModel = FlightModelFrom(c.HasSectionKey("port", "flight_model") ? c.GetValue("port", "flight_model").ToString() : null);
+        s.HostFlightModel = FlightModelFrom(c.HasSectionKey("port", "host_flight_model") ? c.GetValue("port", "host_flight_model").ToString() : null);
         s.SmoothTerrain = SmoothTerrainFrom(c.HasSectionKey("port", "smooth_terrain") ? (bool)c.GetValue("port", "smooth_terrain") : null);
         s.HostSmoothTerrain = SmoothTerrainFrom(c.HasSectionKey("port", "host_smooth_terrain") ? (bool)c.GetValue("port", "host_smooth_terrain") : null);
         s.CbVoice = (bool)c.GetValue("port", "cb_voice", true);
@@ -1568,6 +1604,7 @@ public sealed class ShellSettings
         HdAssets.Enabled = s.HdMenuArt;
         I76.Game.Assets.HiFiAudio.Enabled = s.HiFiAudio;
         I76.Game.Sim.SimDriver.AssistedSteering = s.AssistedSteering;
+        s.ApplyFlight();
         I76.Game.Assets.HdTextures.Enabled = s.HdTextures;
         return s;
     }
@@ -1585,6 +1622,10 @@ public sealed class ShellSettings
         c.SetValue("port", "sim_rate", SimRate);
         if (SimRateWarned) c.SetValue("port", "sim_rate_warned", true);
         c.SetValue("port", "auto_reverse", AutoReverse);
+        c.SetValue("port", "enhanced_flight", EnhancedFlight);
+        c.SetValue("port", "flight_invert", FlightInvert);
+        c.SetValue("port", "flight_assists", FlightAssists);
+        if (PhantomSightModern) c.SetValue("port", "phantom_sight_modern", true);
         if (Look1997) c.SetValue("port", "look_1997", true);
         if (!Dash3D) c.SetValue("port", "dash_3d", false);
         if (SoftwareRenderer) c.SetValue("port", "software_renderer", true);
@@ -1647,6 +1688,8 @@ public sealed class ShellSettings
         if (Turrets1997) c.SetValue("port", "turret_slew", 1997);
         if (HostTurrets1997) c.SetValue("port", "host_turret_slew", 1997);
         foreach (var (key, on) in SmoothTerrainKeys()) c.SetValue("port", key, on);   // off too: absent reads on
+        c.SetValue("port", "flight_model", FlightModel ? "new" : "original");
+        c.SetValue("port", "host_flight_model", HostFlightModel ? "new" : "original");
         if (!CbVoice) c.SetValue("port", "cb_voice", false);
         if (CbMic.Length > 0) c.SetValue("port", "cb_mic", CbMic);
         if (HiddenContent) c.SetValue("port", "hidden_content", true);

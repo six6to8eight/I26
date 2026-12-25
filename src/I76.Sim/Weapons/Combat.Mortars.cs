@@ -72,6 +72,12 @@ public sealed partial class Combat
                 b.Left--;
                 b.Live[i] = false;
             }
+            // I26: a carpet's cluster bombs land in pairs; each record goes alone, so the pair keep their bomblets
+            if (b.Left == 0 && CarpetCluster is not null && ReferenceEquals(b.Round.Def, CarpetCluster))
+            {
+                Clusters.RemoveAt(k--);
+                continue;
+            }
             if (b.Left == 0)
             {
                 Clusters.RemoveRange(0, k + 1);

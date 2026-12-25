@@ -383,6 +383,8 @@ public sealed class RoundState
     public Rows Rot;
     public float Travelled;
     public bool Settled;
+    /// <summary>I26: a Phantom's carpet bomb falling (<see cref="Round.AirDrop"/>; protocol 36), so a client draws it falling, not lying armed.</summary>
+    public byte AirDrop;
 
     public const byte Handgun = 0x80;
 
@@ -425,6 +427,7 @@ public sealed class RoundState
         w.VarU((uint)Shooter);
         w.U8(Weapon);
         w.Bool(Settled);
+        w.U8(AirDrop);
     }
 
     public void ReadCold(ref NetReader r)
@@ -432,6 +435,7 @@ public sealed class RoundState
         Shooter = (int)r.VarU();
         Weapon = r.U8();
         Settled = r.Bool();
+        AirDrop = r.U8();
     }
 
     public EntityRec Rec(uint tick)

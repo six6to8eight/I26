@@ -634,6 +634,8 @@ public sealed partial class MissionSetup
         combat.NetSession = network;
         world.Step.NetSession = network;
         combat.NitroRules = vfs.Install.IsNitro;
+        // I26: the Phantom's carpet bombing drops the install's Cluster Bombs among its own (Combat.Carpet)
+        combat.CarpetCluster = vfs.TryRead("gcluster.gdf") is { } gcl ? Formats.Bwd2.GizmoDef.Read("gcluster", gcl) : null;
         combat.FreeForAll = network && meleeRules?.TeamPlay != true;
         combat.Team = v => teamOf.TryGetValue(v, out var t) ? t : ms?.Host.Of(v)?.Team ?? 0;
         if (ms is not null) { ms.Combat = combat; ms.Host.Combat = combat; ms.Host.Roads = Ai.RoadNetwork.Build(w.Mission, (x, z) => terrain.OriginalHeight(x, z)); }   // road points: the drawn ground is within 4 cm there

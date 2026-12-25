@@ -836,6 +836,7 @@ public partial class Main : Node3D
         if (_sim is not null) _sim.AutoReverse = s.AutoReverse;
         I76.Game.ForceFeedback.Enabled = s.ForceFeedback;
         I76.Game.Ui.ChaseCrosshair.Enabled = s.ChaseCrosshair;
+        I76.Game.Ui.PhantomSight.Modern = s.PhantomSightModern;
         // Chase HUD Top / Bottom Part and Position: the size each half of the 2D instruments is drawn at over a chase view, and
         // where the top half goes (docs/playing.md); the HUD asks as it draws, and the cockpit's own dash stays full size and in place
         _hudTop = s.HudTopRow; _hudBottom = s.HudBottomRow; _hudPosition = s.HudPosition;
@@ -1146,7 +1147,9 @@ public partial class Main : Node3D
         yield return null;
         var world = setup.World;
         _devStart = world.Player is { } startCar ? (startCar.Pos.X, startCar.Pos.Z, I76.Sim.Session.DevTools.HeadingOf(startCar.Rot.Forward)) : null;
-        var session = new I76.Sim.Session.SimSession(setup, I76.Sim.Session.SessionOptions.SinglePlayer,
+        // the flight model from this mission start (Play Options' Flight Model, or --new/--original-flight-model)
+        var options = I76.Sim.Session.SessionOptions.SinglePlayer with { PilotFlight = _opt.FlightModel ?? I76.Game.Shell.ShellSettings.Load().FlightModel };
+        var session = new I76.Sim.Session.SimSession(setup, options,
             // the setting applies from this mission start; a checkpoint's retry runs at the checkpoint's rate
             _retry is { } retryOf ? I76.Sim.Save.SnapshotHeader.Read(retryOf.Snapshot).Rate : I76.Sim.Session.SimRate.FromLabel(I76.Game.Shell.ShellSettings.Load().SimRate))
         {
@@ -1782,7 +1785,16 @@ public partial class Main : Node3D
         node.Modern = !_mode1997;
         // a respray: the car's own colours (a network game's, from its car list), else the variant's sidecar (a local game's cars); the factory paint costs nothing
         if ((vehicle.Paint ?? (_net is null ? I76.Game.Shell.CarPaints.Of(builder.Vfs, carDef) : null)) is { IsNone: false } paint) builder.Meshes!.Paint(node, model2, paint);
-        if (!vehicle.IsEmplacement && I76.Sim.Vehicles.VehicleFactory.EngineSound(builder.Vfs, vehicle.EngineNumber) is { } snd)
+        // I26, the new flight model: the Phantom's synthesized jet in place of the helicopter's loop (docs/pilot-flight.md); the file's own loop without the install's sounds
+        bool jet = I76.Game.EnhancedFlightInput.NewPhantom(vehicle) && _audio?.Jet() is not null;
+        if (jet)
+        {
+            var (roar, whine, thunder) = _audio!.Jet()!.Value;
+            node.SetEngineSound(roar, player, revable: false, volume: 100);
+            node.SetJetWhine(whine, thunder);
+            node.JetSounds = _audio;   // the made one-shots and the afterburner's layer (JetLoop.Effect)
+        }
+        else if (!vehicle.IsEmplacement && I76.Sim.Vehicles.VehicleFactory.EngineSound(builder.Vfs, vehicle.EngineNumber) is { } snd)
             node.SetEngineSound(_audio?.Get(snd, loop: true), player, I76.Sim.Vehicles.VehicleFactory.EngineRevable(builder.Vfs, vehicle.EngineNumber), _audio?.Volume(snd) ?? 100);
         if (!vehicle.IsEmplacement)
             Voice3D.Trace($"car {vehicle.Definition}{(player ? " (player)" : "")}: engsnd row {vehicle.EngineNumber}, engine {I76.Sim.Vehicles.VehicleFactory.EngineSound(builder.Vfs, vehicle.EngineNumber) ?? "none"}"
@@ -1893,8 +1905,23 @@ public partial class Main : Node3D
             GD.Print($"collider centre {_playerCollider.Centre} radius {_playerCollider.Radius}");
         }
         var interior = parts.Interior;
-        node.AddCockpit(parts.Cockpit, parts.Eye, parts.Ring1, parts.Ring6,
-            interior is null ? null : frameOf => builder.Meshes!.Build(interior, wheels: false, include: p => !LowResTwin(interior, p.NodeName) && CabHood(p), frameOf: frameOf));
+        // I26, the new flight model: the Phantom's detail-5 model is only marker quads behind its eye (no shell, no dash); a cockpit made here stands in
+        if (I76.Game.EnhancedFlightInput.NewPhantom(vehicle) && (interior is null || interior.Parts.All(p => p.Mesh.Faces.Length <= 4)))
+        {
+            var eye = I76.Game.Sim.PhantomCockpit.Eye;   // under the exterior's canopy (VLOC 40 is ahead of its bow)
+            var eyeG = Coords.ToGodot(eye);
+            node.AddCockpit(I76.Game.Sim.PhantomCockpit.Make(eyeG, _mode1997), eye);
+            var jet = new I76.Game.Sim.PhantomCockpit { Name = "PhantomCockpit", Target = node.CockpitMesh, Faithful = () => _mode1997,
+                StickInput = () => (vehicle.Steer, vehicle.Heli?.Lift ?? 0), Car = vehicle, Pit = () => _pit };
+            node.EyeHole = 1.0f;   // the canopy's and the fuselage's own faces round the head (at 0.6 a band of the body crossed the panel)
+            node.BodyInCockpit = true;   // the nose and wings past the canopy
+            node.CockpitMesh!.AddChild(jet);
+            jet.Attach(eyeG);
+            interior = null;   // no needles, hood or handguns from the markers
+        }
+        else
+            node.AddCockpit(parts.Cockpit, parts.Eye, parts.Ring1, parts.Ring6,
+                interior is null ? null : frameOf => builder.Meshes!.Build(interior, wheels: false, include: p => !LowResTwin(interior, p.NodeName) && CabHood(p), frameOf: frameOf));
         if (vehicle.IsHeli && parts.CabRotorSpecs is { Count: > 0 } cabSpecs)
             node.AddRotors(parts.CabRotors, cabSpecs, Mathf.Clamp(builder.Light.Intensity * 1.5f, 0.25f, 1f), inCar: true);
         if (interior is not null && parts.Needle is { } needleMesh)
@@ -2079,6 +2106,9 @@ public partial class Main : Node3D
 
     private Load StartLoad()
     {
+        // I26: the flight model this mission is played by (a network game's the host's), known before the cars are built: with it
+        // off nothing of the Phantom's is changed (its cockpit, sound and horn are the original's)
+        I76.Game.EnhancedFlightInput.FlightModel = _netAccept?.FlightModel ?? _opt.FlightModel ?? I76.Game.Shell.ShellSettings.Load().FlightModel;
         var install = new GameInstall(_opt.Install!);
         var sw = System.Diagnostics.Stopwatch.StartNew();
         var vfs = new AssetVfs(install);
@@ -3047,7 +3077,11 @@ public partial class Main : Node3D
         bool cockpit = !CameraHeld && _car?.CockpitCamera?.Current == true && _pit is { Binoculars: false } && I76.Formats.Input.DashToggle.FreeLookAllowed(_pit.Dash3D);
         bool focused = DisplayServer.WindowIsFocused() || System.Environment.GetEnvironmentVariable("I76_MOUSE") is not null;   // (a capture's off-screen window is never focused)
         // the network game's standings locked up show the pointer, as a menu does (the view's zoom is left as it is)
-        var mode = CursorPolicy.For(inMission && _netHud?.Pointer != true, chase, MouseCamera.Level, focused, MouseCamera.Confine, cockpit, MouseCamera.CockpitLook);
+        // Enhanced Flight's mouse aim needs the pointer captured whatever the Mouse Camera settings
+        bool flight = EnhancedFlightInput.Active;
+        if (flight) EnhancedFlightInput.PollFreeLook();
+        var mode = CursorPolicy.For(inMission && _netHud?.Pointer != true, chase, flight ? System.Math.Max(MouseCamera.Level, I76.Sim.Views.MouseLook.Normal) : MouseCamera.Level,
+            focused, MouseCamera.Confine, cockpit, MouseCamera.CockpitLook || flight);
         // the mouse orbits the chase view (or turns the head in the 3D cockpit) only while captured, unpaused and no orbit key is held
         MouseCamera.CockpitActive = mode == CursorMode.Captured && !_gamePaused && cockpit;
         MouseCamera.Active = mode == CursorMode.Captured && !_gamePaused && (cockpit || _chase?.Orbit?.Invoke() != true);

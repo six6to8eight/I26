@@ -29,6 +29,22 @@ public enum CarButtons : uint
     RaiseLeftArm = 1 << 14,
     /// <summary>Steer and throttle are analog positions (<see cref="CarInput.Steer"/>, <see cref="CarInput.Throttle"/>), not the key ramps.</summary>
     Analog = 1 << 15,
+    /// <summary>
+    /// I26: Shift Up / Shift Down held, the new flight model's climb and descend in a Phantom (<see cref="Vehicles.HeliState.Lift"/>, docs/pilot-flight.md).
+    /// </summary>
+    Climb = 1 << 17,
+    Descend = 1 << 18,
+    /// <summary>
+    /// I26: Enhanced Flight (Play Options) for the Phantom: <see cref="CarInput.Pitch"/>, <see cref="CarInput.Roll"/> and the aim are read
+    /// (docs/pilot-flight.md).
+    /// </summary>
+    Flight = 1 << 19,
+    /// <summary>Enhanced Flight's assists: auto-level, the ground pull-up.</summary>
+    FlightAssist = 1 << 20,
+    /// <summary>Enhanced Flight: the wings levelled now (the pad's left stick click).</summary>
+    FlightLevel = 1 << 21,
+    /// <summary>Enhanced Flight: <see cref="CarInput.AimYaw"/> and <see cref="CarInput.AimPitch"/> hold a mouse aim the plane chases.</summary>
+    FlightAim = 1 << 22,
 }
 
 /// <summary>One-off commands, each applied once at the start of the tick it is sent with.</summary>
@@ -93,17 +109,26 @@ public enum CarCommands : uint
 /// simulation (SimDriver's keys, the cockpit's arms), so that a session can
 /// be driven, recorded, replayed and sent over the wire as this alone. The
 /// AI and the mission script write their cars' controls from inside the
-/// tick instead. Twelve bytes on the wire (<see cref="Write"/>).
+/// tick instead. Twenty bytes on the wire (<see cref="Write"/>, protocol 37): the original's twelve and Enhanced Flight's four
+/// axes (docs/pilot-flight.md "Network games").
 /// </summary>
 public struct CarInput : IEquatable<CarInput>
 {
-    public const int Size = 12;
+    public const int Size = 20;
     public CarButtons Buttons;
     public CarCommands Commands;
     /// <summary>Analog steer, +1 left (the engine's sign), as ±32767; read only with <see cref="CarButtons.Analog"/>.</summary>
     public short Steer;
     /// <summary>Analog throttle, −1 full brake to +1 full throttle, as ±32767; read only with <see cref="CarButtons.Analog"/>.</summary>
     public short Throttle;
+    /// <summary>
+    /// I26 Enhanced Flight (<see cref="CarButtons.Flight"/>): pitch (+ nose up) and roll (+ left, the steer's sign) as ±32767, and the
+    /// aim's world heading and pitch in units of π/32768 rad. On the wire since protocol 37 (<see cref="Size"/>).
+    /// </summary>
+    public short Pitch, Roll, AimYaw, AimPitch;
+
+    /// <summary>An angle (rad) as an aim unit.</summary>
+    public static short AimUnits(float rad) => (short)System.Math.Clamp(System.Math.Round(rad / MathF.PI * 32768f), -32768, 32767);
 
     /// <summary>
     /// The input while the player types a chat line: no driving, no weapons, no commands, no stick; the car coasts. Only the
@@ -123,6 +148,10 @@ public struct CarInput : IEquatable<CarInput>
         BinaryPrimitives.WriteUInt32LittleEndian(b[4..], (uint)Commands);
         BinaryPrimitives.WriteInt16LittleEndian(b[8..], Steer);
         BinaryPrimitives.WriteInt16LittleEndian(b[10..], Throttle);
+        BinaryPrimitives.WriteInt16LittleEndian(b[12..], Pitch);
+        BinaryPrimitives.WriteInt16LittleEndian(b[14..], Roll);
+        BinaryPrimitives.WriteInt16LittleEndian(b[16..], AimYaw);
+        BinaryPrimitives.WriteInt16LittleEndian(b[18..], AimPitch);
     }
 
     public static CarInput Read(ReadOnlySpan<byte> b) => new()
@@ -131,11 +160,16 @@ public struct CarInput : IEquatable<CarInput>
         Commands = (CarCommands)BinaryPrimitives.ReadUInt32LittleEndian(b[4..]),
         Steer = BinaryPrimitives.ReadInt16LittleEndian(b[8..]),
         Throttle = BinaryPrimitives.ReadInt16LittleEndian(b[10..]),
+        Pitch = BinaryPrimitives.ReadInt16LittleEndian(b[12..]),
+        Roll = BinaryPrimitives.ReadInt16LittleEndian(b[14..]),
+        AimYaw = BinaryPrimitives.ReadInt16LittleEndian(b[16..]),
+        AimPitch = BinaryPrimitives.ReadInt16LittleEndian(b[18..]),
     };
 
-    public readonly bool Equals(CarInput o) => Buttons == o.Buttons && Commands == o.Commands && Steer == o.Steer && Throttle == o.Throttle;
+    public readonly bool Equals(CarInput o) => Buttons == o.Buttons && Commands == o.Commands && Steer == o.Steer && Throttle == o.Throttle
+        && Pitch == o.Pitch && Roll == o.Roll && AimYaw == o.AimYaw && AimPitch == o.AimPitch;
     public override readonly bool Equals(object? o) => o is CarInput c && Equals(c);
-    public override readonly int GetHashCode() => HashCode.Combine(Buttons, Commands, Steer, Throttle);
+    public override readonly int GetHashCode() => HashCode.Combine(Buttons, Commands, Steer, Throttle, Pitch, Roll, AimYaw, AimPitch);
     public static bool operator ==(CarInput a, CarInput b) => a.Equals(b);
     public static bool operator !=(CarInput a, CarInput b) => !a.Equals(b);
     public override readonly string ToString() => $"{Buttons} | {Commands}{(Has(CarButtons.Analog) ? $" steer {Steer} throttle {Throttle}" : "")}";

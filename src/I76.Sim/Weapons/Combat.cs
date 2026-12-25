@@ -55,6 +55,10 @@ public sealed class Round
     /// <summary>Mines and Blox: world velocity while tumbling, and whether they have come to rest.</summary>
     public Vector3 Vel;
     public bool Launched, Settled;
+    /// <summary>I26: a Phantom's carpet bomb falling (Combat.Carpet): 0 not one, 1 a bomb, 2 a bomb that craters, 3 a cluster bomb.</summary>
+    public byte AirDrop;
+    /// <summary>I26: the speed a round took from the Phantom that fired it (m/s along its muzzle), kept on top of its terminal speed.</summary>
+    public float Boost;
     /// <summary>The session's stable id (0 until a session assigns one; never reused within it).</summary>
     public int NetId;
 }
@@ -178,6 +182,7 @@ public sealed partial class Combat(SimWorld world, Func<string, EffectDef?> effe
         DropLostTargets();
         UpdateArcs();
         BombletFrame(dt);
+        CarpetFrame(dt);
         FlyRounds(Rounds, dt);
         LockTone.Clear();
         LockedOn.Clear();
@@ -376,7 +381,8 @@ public sealed partial class Combat(SimWorld world, Func<string, EffectDef?> effe
     }
 
     /// <summary>A live vehicle whose engine runs (the engine is a car's test only: type 1); the only kind the radar lists.</summary>
-    public static bool IsLive(Vehicle v) => !IsDead(v) && (v.IsHeli || v.IsEmplacement || (v.Flags & VehicleFlags.EngineOn) != 0);
+    // I26: an aircraft parked with its engine off (PilotFlight.Parked) is off the radar, as a car with its engine off
+    public static bool IsLive(Vehicle v) => !IsDead(v) && ((v.IsHeli && !PilotFlight.Parked(v)) || v.IsEmplacement || (v.Flags & VehicleFlags.EngineOn) != 0);
 
     /// <summary>A network client: a car's jam is its flag from the server's snapshot, not the special's clock (<see cref="Specials.Jamming"/>).</summary>
     public bool RemoteSim { get; set; }
@@ -1160,11 +1166,32 @@ public sealed partial class Combat(SimWorld world, Func<string, EffectDef?> effe
         Events.Add(new ShotFired(v, w, muzzle, rot.Forward));
         if (!Unlimited(v)) w.Ammo = System.Math.Max(0, w.Ammo - n);
         int had = PredictedRounds.Count;
-        if (n > 0) Spawn(v, w, muzzle, rot, n, target, dtPre, frameDt);
+        // I26: a Phantom's Craterizer in the air drops a stick (Combat.Carpet); a client sees the server's bombs
+        if (n > 0 && w.Def.Kind == CraterKind && Carpets(v)) { if (!_cosmetic) StartStick(v, w); }
+        else if (n > 0) Spawn(v, w, muzzle, rot, n, target, dtPre, frameDt);
         if (_cosmetic) PredictedShot?.Invoke(w, PredictedRounds.Count > had ? PredictedRounds[^1] : null);
     }
 
     private float U() => Rand.Next() * 3.051851e-5f;
+
+    /// <summary>
+    /// I26: a round fired from the Phantom takes the jet's whole velocity as well as the muzzle's (the original's take none of the
+    /// shooter's): it leaves along muzzle × <paramref name="v0"/> + the jet's velocity, so a turret's shot abeam keeps the jet's
+    /// forward speed, a dropped mine falls away moving with the jet, and a forward shot leaves faster. Its pose and speed become
+    /// that sum's; the returned boost (the speed gained, less than 0 for a shot thrown back) stays on top of its terminal speed
+    /// (<see cref="Approach"/>), so the momentum lasts its flight. Any other shooter: unchanged, 0.
+    /// </summary>
+    private static float Momentum(Vehicle shooter, ref Rows rot, ref float v0)
+    {
+        if (!PilotFlight.OwnRoundsMiss(shooter)) return 0;
+        var vw = rot.Forward * v0 + shooter.Vel;
+        float sp = vw.Length();
+        if (sp < 1e-3f) return 0;
+        rot = LookAlong(vw, rot);
+        float boost = sp - v0;
+        v0 = sp;
+        return boost;
+    }
 
     /// <summary>The round leaves the muzzle with its spread and the rand() draws in the original's order.</summary>
     private void Spawn(Vehicle shooter, Weapon w, Vector3 pos, Rows rot, int count, object? target, float dtPre, float frameDt)
@@ -1223,11 +1250,13 @@ public sealed partial class Combat(SimWorld world, Func<string, EffectDef?> effe
             Events.Add(new WeaponClick(locked, "clockon.wav"));
         if (k is 2 or 3 or 4 or 5 or 7 or 8 or 0x14 or 0x16) Rand.Next();  // trail roll
         float v0 = k is 0xf or 0x10 or 0x13 ? 5f : def.Speed;
+        // I26: the Phantom's momentum on every round that flies (slicks are laid on the ground and smoke placed, as the original's)
+        float boost = k is 0xc or 0xe or 0x11 or SmokeKind ? 0 : Momentum(shooter, ref rot, ref v0);
         var r = new Round
         {
             FiringMount = !_cosmetic && MountStat != null && TracksDirectHits(k) ? w : null,
             Kind = k, Shooter = shooter, Def = def, Ord = ord, Pos = pos, PrevPos = pos, Rot = rot,
-            LocalVel = new Vector3(0, 0, v0), Life = def.Life == 0 ? 5f : def.Life, Count = count, Damage = w.Damage, Target = target,
+            LocalVel = new Vector3(0, 0, v0), Life = def.Life == 0 ? 5f : def.Life, Count = count, Damage = w.Damage, Target = target, Boost = boost,
         };
         (_cosmetic ? PredictedRounds : Rounds).Add(r);
         if (!_cosmetic)
@@ -1258,10 +1287,12 @@ public sealed partial class Combat(SimWorld world, Func<string, EffectDef?> effe
                 float ang = 2 * MathF.PI * (i - 1) / ring;
                 pr = Rows.Concat(Rows.Concat(Rows.AboutX(cone * DetMath.Sin(ang)), Rows.AboutY(cone * DetMath.Cos(ang))), rot);
             }
+            float pv = def.Speed;
+            float pboost = Momentum(shooter, ref pr, ref pv);   // I26: the Phantom's momentum, as every round of its
             var r = new Round
             {
-                Kind = def.Kind, Shooter = shooter, Def = def, Ord = def.Ordnance!, Pos = pos, PrevPos = pos, Rot = pr,
-                LocalVel = new Vector3(0, 0, def.Speed), Life = def.Life, Count = 1, Damage = w.Damage, Target = target,
+                Kind = def.Kind, Shooter = shooter, Def = def, Ord = def.Ordnance!, Pos = pos, PrevPos = pos, Rot = pr, Boost = pboost,
+                LocalVel = new Vector3(0, 0, pv), Life = def.Life, Count = 1, Damage = w.Damage, Target = target,
                 FiringMount = !_cosmetic && MountStat != null && TracksDirectHits(def.Kind) ? w : null,
             };
             (_cosmetic ? PredictedRounds : Rounds).Add(r);
@@ -1339,7 +1370,7 @@ public sealed partial class Combat(SimWorld world, Func<string, EffectDef?> effe
     }
 
     /// <summary>The heat test's object test: a car only with its engine on.</summary>
-    private static bool Hot(Vehicle v) => v.IsHeli || v.IsEmplacement || ((v.Flags & VehicleFlags.EngineOn) != 0 && !IsDead(v));
+    private static bool Hot(Vehicle v) => !PilotFlight.Flaring(v) && (v.IsHeli && !PilotFlight.Parked(v)) || v.IsEmplacement || ((v.Flags & VehicleFlags.EngineOn) != 0 && !IsDead(v));
 
     /// <summary>Where a guided round or a fixed gun aims, the target's collider centre.</summary>
     private static Vector3 AimPoint(Vehicle v) => ColliderCentre(v);
@@ -1372,7 +1403,7 @@ public sealed partial class Combat(SimWorld world, Func<string, EffectDef?> effe
             if (r.Life < 0)
             {
                 // a Craterizer bomb's fuse has run out (a client's own copy of one only shows: the server's goes off)
-                if (r.Kind == CraterKind && !_cosmetic && ReferenceEquals(rounds, Rounds)) Craterize(r);
+                if (r.Kind == CraterKind && r.AirDrop == 0 && !_cosmetic && ReferenceEquals(rounds, Rounds)) Craterize(r);
                 ended?.Invoke(r, r.Pos, true);
                 rounds.RemoveAt(i--);
                 continue;
@@ -1482,7 +1513,7 @@ public sealed partial class Combat(SimWorld world, Func<string, EffectDef?> effe
     private bool StepFlight(Round r, float dt, float easeDt, Action<Round, Vector3, bool>? ended, Action<Round, Vector3, float, float>? launch)
     {
         if (r.Kind is 0xf or 0x10) return StepMine(r, dt);
-        if (r.Kind == CraterKind) { MineFall(r, dt); return false; }
+        if (r.Kind == CraterKind) { if (r.AirDrop != 0) return StepAirBomb(r, dt); MineFall(r, dt); return false; }
         if (r.Kind is 0xc or 0xe or 0x11) return StepSlick(r, dt);
         if (r.Kind == 0x16) return StepChem(r, dt);
         if (r.Kind == SmokeKind) return StepSmoke(r, dt);
@@ -1504,7 +1535,7 @@ public sealed partial class Combat(SimWorld world, Func<string, EffectDef?> effe
         {
             // A target that jams, or is no longer a live vehicle, is let go for good; the 4Get-U-Not
             // (0x14) turns the same way but never lets go: it follows its target through a jam and death
-            if (r.Kind == 8 && r.Target is Vehicle lost && (IsJamming(lost) || !IsLive(lost) || Obscured(r.Pos, AimPoint(lost)))) r.Target = null;
+            if (r.Kind == 8 && r.Target is Vehicle lost && (IsJamming(lost) || PilotFlight.Flaring(lost) || !IsLive(lost) || Obscured(r.Pos, AimPoint(lost)))) r.Target = null;
             if (r.Kind is 8 or 0x14 && r.Target is { } t) Guide(r, AimPointOf(t));
             bool arc = HandWeapons.Lobbed(r.Def) || I76.Formats.Festive.Christmas.IsSnowball(r.Def);
             if (!arc) Approach(r, kf);   // (the port's lobbed hand-helds and snowballs: no easing to a speed)
@@ -1608,7 +1639,7 @@ public sealed partial class Combat(SimWorld world, Func<string, EffectDef?> effe
 
     private static void Approach(Round r, float k)
     {
-        float vz = r.LocalVel.Z, vT = r.Ord.TerminalSpeed;
+        float vz = r.LocalVel.Z, vT = MathF.Max(0, r.Ord.TerminalSpeed + r.Boost);
         if (MathF.Abs(vT - vz) >= 0.005f && k >= 0 && k <= 0.95f) r.LocalVel.Z = vz + (vT - vz) * k;
     }
 
@@ -1633,7 +1664,7 @@ public sealed partial class Combat(SimWorld world, Func<string, EffectDef?> effe
 
     // ---- hits ----
 
-    private bool ShooterExcluded(Round r) => r.Kind switch
+    private bool ShooterExcluded(Round r) => PilotFlight.OwnRoundsMiss(r.Shooter) || r.Kind switch
     {
         2 or 3 or 8 or 0x14 => r.Travelled < 70f,
         0xc or 0xe or 0xf or 0x10 or 0x11 => r.Age < 2f,

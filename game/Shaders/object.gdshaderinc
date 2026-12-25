@@ -84,6 +84,8 @@ varying vec2 v_intensity;
 instance uniform vec3 card_x = vec3(0.0);
 instance uniform vec3 card_y = vec3(0.0);
 instance uniform vec3 card_z = vec3(0.0);
+instance uniform vec4 eye_hole = vec4(0.0);   // I26: a mesh-frame sphere (xyz, radius w) not drawn: an aircraft's own body round the F1 eye (CarNode.BodyInCockpit); both looks
+varying vec3 v_hole;
 
 vec3 to_srgb(vec3 c) { return mix(c * 12.92, 1.055 * pow(max(c, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c)); }
 vec3 to_linear(vec3 c) { return mix(c / 12.92, pow(max((c + 0.055) / 1.055, vec3(0.0)), vec3(2.4)), step(vec3(0.04045), c)); }
@@ -246,6 +248,7 @@ vec3 paint_respray(vec3 lin, vec2 w) {
 }
 
 void vertex() {
+	v_hole = VERTEX;
 #ifndef FAITHFUL
 	v_local = VERTEX;
 	v_nlocal = NORMAL;
@@ -538,6 +541,7 @@ float tread_height(vec2 p) {
 #endif
 
 void fragment() {
+	if (eye_hole.w > 0.0 && distance(v_hole, eye_hole.xyz) < eye_hole.w) discard;
 	vec2 tuv = UV;
 	float disc_d = 0.0;
 #ifdef KEY_COVERAGE

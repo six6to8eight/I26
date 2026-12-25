@@ -444,12 +444,17 @@ public sealed class FreeLook
     }
 
     /// <summary>The free head's target (yaw right-positive, pitch the game's: negative looks up), in degrees; null while the stick is centred. Never lower than <see cref="CockpitReach"/> allows at that yaw.</summary>
-    public static (float Yaw, float Pitch)? Head(float x, float y)
+    public static (float Yaw, float Pitch)? Head(float x, float y, bool jet = false)
     {
         float sx = Shape(x, FreeEdge), sy = Shape(y, y > 0 ? DashEnter : 1);
         if (sx == 0 && sy == 0) return null;
+        // I26: a jet's canopy: from its 3° down rest up to 88° over the head (the ground, flying inverted) and 45° down; no arms to hide
+        if (jet) return (sx * MaxYaw, JetRest + sy * (sy < 0 ? JetMaxUp : JetMaxDown));
         return (sx * MaxYaw, Math.Min(Rest + sy * (sy < 0 ? MaxUp : MaxDown), CockpitReach.MaxPitch(sx * MaxYaw)));
     }
+
+    /// <summary>The jet's (the Phantom's) free head: its rest pitch and its reach up and down from it, degrees.</summary>
+    public const float JetRest = 3, JetMaxUp = 91, JetMaxDown = 42;
 }
 
 /// <summary>

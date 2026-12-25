@@ -29,7 +29,10 @@ public class CarInputTests
         Assert.Equal(i, CarInput.Read(b));
         Assert.True(i.Hardpoint(2));
         Assert.False(i.Hardpoint(1));
-        Assert.Equal(12, CarInput.Size);
+        Assert.Equal(20, CarInput.Size);   // protocol 37: Enhanced Flight's axes ride along
+        i.Buttons |= CarButtons.Flight; (i.Pitch, i.Roll, i.AimYaw, i.AimPitch) = (-32767, 1234, -20000, 9999);
+        i.Write(b);
+        Assert.Equal(i, CarInput.Read(b));
         // the commands past bit 15 survive the wire
         i.Commands = CarCommands.ShiftUp | CarCommands.Special3 | CarCommands.RadarCamera | CarCommands.SelfDestruct | CarCommands.TargetPrev | CarCommands.Skip;
         i.Write(b);

@@ -94,7 +94,7 @@ public sealed partial class EscapeMenu : Control
 
     public ShellSettings Settings { get; private set; } = null!;
     private ShellSettings _snap = null!;
-    private Screen _main = null!, _abort = null!, _exit = null!, _play = null!, _graphics = null!, _audio = null!, _cheater = null!, _end = null!;
+    private Screen _main = null!, _abort = null!, _exit = null!, _play = null!, _flight = null!, _graphics = null!, _audio = null!, _cheater = null!, _end = null!;
     private Screen _screen = null!;
     private MenuOutcome _exitYes;
     private readonly Dictionary<string, ImageTexture?> _art = [];
@@ -184,6 +184,8 @@ public sealed partial class EscapeMenu : Control
         _abort = new Screen { Key = four ? "abort4" : "abort5", Art = "abrtms1", Parent = _main };
         _exit = new Screen { Key = "exit", Art = "extgme1" };
         _play = new Screen { Key = "play", Art = "plyopt1", Parent = _main };
+        // a network game has no Play Options (its cheats); its pad offers Enhanced Flight's rows on their own
+        _flight = new Screen { Key = "flight", Art = "plyopt1", Parent = _main };
         _graphics = new Screen { Key = "graphics", Art = "grxdet1", Parent = _main };
         _audio = new Screen { Key = "audio", Art = "audcon1", Parent = _main };
         _cheater = new Screen { Key = "cheater", Art = "plyopt1", EscIgnored = true };
@@ -192,6 +194,7 @@ public sealed partial class EscapeMenu : Control
         _main.Items = Net ? [
             Action("Leave Game", 1, () => AskExit(_main, MenuOutcome.Abort)),
             Action("Exit Game", 3, () => AskExit(_main, MenuOutcome.Exit)),
+            Action("Flight Options", 2, () => Switch(_flight)),
             Action("Graphic Detail", 4, () => Switch(_graphics), "$8.98"),
             Action("Audio Control", 5, () => Switch(_audio), "$9.01"),
             Action("Control Configuration", 6, OpenControls, "$7.65"),
@@ -304,6 +307,24 @@ public sealed partial class EscapeMenu : Control
                 else if (m == 9) { Settings.AssistedSteering = _snap.AssistedSteering; it.Value = Settings.AssistedSteering ? 1 : 0; I76.Game.Sim.SimDriver.AssistedSteering = Settings.AssistedSteering; }
             },
         });
+        // I26 Enhanced Flight's three: the Phantom's arcade free flight, from the next tick
+        void FlightRow(string label, Func<ShellSettings, bool> get, Action<ShellSettings, bool> set) { _play.Items.Add(FlightItem(label, get, set)); _flight.Items.Add(FlightItem(label, get, set)); }
+        Item FlightItem(string label, Func<ShellSettings, bool> get, Action<ShellSettings, bool> set) => new Item
+        {
+            Flags = Check, Label = label, Pair = 25, N = 2,
+            Cb = (it, m) =>
+            {
+                if (m == 6) it.Value = get(Settings) ? 1 : 0;
+                else if (m == 8) { set(Settings, it.Value != 0); set(_snap, it.Value != 0); Settings.ApplyFlight(); }
+                else if (m == 9) { set(Settings, get(_snap)); it.Value = get(Settings) ? 1 : 0; Settings.ApplyFlight(); }
+            },
+        };
+        _flight.Items.Clear();
+        FlightRow(PlayOptionsScreen.EnhancedFlightRow, st => st.EnhancedFlight, (st, v) => st.EnhancedFlight = v);
+        FlightRow(PlayOptionsScreen.FlightInvertRow, st => st.FlightInvert, (st, v) => st.FlightInvert = v);
+        FlightRow(PlayOptionsScreen.FlightAssistsRow, st => st.FlightAssists, (st, v) => st.FlightAssists = v);
+        // Phantom Sight: checked, the modern symbols over the F-4's optical sight; in play at once
+        FlightRow(PlayOptionsScreen.PhantomSightRow + " Modern", st => st.PhantomSightModern, (st, v) => { st.PhantomSightModern = v; I76.Game.Ui.PhantomSight.Modern = v; });
         // Chase Crosshair: the F2 chase view's aiming mark, from the resume on (Play Options is not on a network game's pad)
         _play.Items.Add(new Item
         {
@@ -341,6 +362,10 @@ public sealed partial class EscapeMenu : Control
         foreach (var it in _play.Items) it.At = at++;
         _play.Items.Add(DoneButton());
         _play.Items.Add(CancelButton());
+        at = 1;
+        foreach (var it in _flight.Items) it.At = at++;
+        _flight.Items.Add(DoneButton());
+        _flight.Items.Add(CancelButton());
 
         _cheater.Items = [
             Text("You have chosen an option that would make you a cheater. Cheaters aren't allowed to advance.", 47),

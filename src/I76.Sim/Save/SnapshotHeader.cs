@@ -132,7 +132,7 @@ public sealed record SnapshotHeader(int Version, SessionBuild Build, SimRate Rat
     /// The format's version. Any change to what a snapshot holds or how it is laid out bumps it; a snapshot of
     /// another version is refused (docs/savestate.md).
     /// </summary>
-    public const int CurrentVersion = 27;
+    public const int CurrentVersion = 28;   // 28: the new flight model (HeliState's I26 block, CarInput's flight axes, the Phantom's carpet sticks and air-dropped rounds, a round's boost)
 
     public static SnapshotHeader Read(byte[] data)
     {

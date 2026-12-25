@@ -39,7 +39,11 @@ public static class VehicleSave
         a.For<CrewArms>().Saved(nameof(CrewArms.Right), nameof(CrewArms.Left), nameof(CrewArms.Clock));
         a.For<CrewArm>().Saved(nameof(CrewArm.Busy), nameof(CrewArm.Cur), nameof(CrewArm.Tgt), nameof(CrewArm.Axis), nameof(CrewArm.Next));
         a.For<HeliState>().Saved(nameof(HeliState.Hp), nameof(HeliState.MaxHp), nameof(HeliState.InvMax), nameof(HeliState.Thrust), nameof(HeliState.Side),
-            nameof(HeliState.Height), nameof(HeliState.Touched));
+            nameof(HeliState.Height), nameof(HeliState.Touched), nameof(HeliState.Yaw), nameof(HeliState.HasYaw), nameof(HeliState.Phase), nameof(HeliState.Air), nameof(HeliState.Climb),
+            nameof(HeliState.Lift),
+            nameof(HeliState.Move), nameof(HeliState.MoveT), nameof(HeliState.MovePitch), nameof(HeliState.MoveRoll), nameof(HeliState.MoveR), nameof(HeliState.MoveDir), nameof(HeliState.MoveCool), nameof(HeliState.FlareT),
+            nameof(HeliState.Free), nameof(HeliState.PitchIn), nameof(HeliState.RollIn), nameof(HeliState.AimYaw), nameof(HeliState.AimPitch),
+            nameof(HeliState.Nose), nameof(HeliState.Roof), nameof(HeliState.HasAtt), nameof(HeliState.PullUp));
         a.For<EmplacementState>()
             .Saved(nameof(EmplacementState.Hp), nameof(EmplacementState.MaxHp), nameof(EmplacementState.InvMax), nameof(EmplacementState.Enabled), nameof(EmplacementState.Rate))
             .Structural("its placement's collider, linked by the mission build", nameof(EmplacementState.Collider));
@@ -159,7 +163,11 @@ public static class VehicleSave
             foreach (var row in h.Rows) w.Ints(row);
             foreach (var part in h.Slots) if (part is not null) WritePart(w, part);
         }
-        if (v.Heli is { } hs) { w.Int(hs.Hp); w.Int(hs.MaxHp); w.F32(hs.InvMax); w.F32(hs.Thrust); w.F32(hs.Side); w.F32(hs.Height); w.Bool(hs.Touched); }
+        if (v.Heli is { } hs) { w.Int(hs.Hp); w.Int(hs.MaxHp); w.F32(hs.InvMax); w.F32(hs.Thrust); w.F32(hs.Side); w.F32(hs.Height); w.Bool(hs.Touched);
+            w.F32(hs.Yaw); w.Bool(hs.HasYaw); w.Int(hs.Phase); w.F32(hs.Air); w.F32(hs.Climb); w.Int(hs.Lift);
+            w.Int(hs.Move); w.F32(hs.MoveT); w.F32(hs.MovePitch); w.F32(hs.MoveRoll); w.F32(hs.MoveR); w.F32(hs.MoveDir); w.F32(hs.MoveCool); w.F32(hs.FlareT);
+            w.Int(hs.Free); w.F32(hs.PitchIn); w.F32(hs.RollIn); w.F32(hs.AimYaw); w.F32(hs.AimPitch);
+            w.F32(hs.Nose.X); w.F32(hs.Nose.Y); w.F32(hs.Nose.Z); w.F32(hs.Roof.X); w.F32(hs.Roof.Y); w.F32(hs.Roof.Z); w.Bool(hs.HasAtt); w.Bool(hs.PullUp); }
         if (v.Emplacement is { } g) { w.Int(g.Hp); w.Int(g.MaxHp); w.F32(g.InvMax); w.Int(g.Enabled); w.Int(g.Rate); }
     }
 
@@ -198,7 +206,11 @@ public static class VehicleSave
             foreach (var row in h.Rows) { row.Clear(); row.AddRange(r.Ints()); }
             foreach (var part in h.Slots) if (part is not null) ReadPart(r, part);
         }
-        if (v.Heli is { } hs) { hs.Hp = r.Int(); hs.MaxHp = r.Int(); hs.InvMax = r.F32(); hs.Thrust = r.F32(); hs.Side = r.F32(); hs.Height = r.F32(); hs.Touched = r.Bool(); }
+        if (v.Heli is { } hs) { hs.Hp = r.Int(); hs.MaxHp = r.Int(); hs.InvMax = r.F32(); hs.Thrust = r.F32(); hs.Side = r.F32(); hs.Height = r.F32(); hs.Touched = r.Bool();
+            hs.Yaw = r.F32(); hs.HasYaw = r.Bool(); hs.Phase = (byte)r.Int(); hs.Air = r.F32(); hs.Climb = r.F32(); hs.Lift = (sbyte)r.Int();
+            hs.Move = (byte)r.Int(); hs.MoveT = r.F32(); hs.MovePitch = r.F32(); hs.MoveRoll = r.F32(); hs.MoveR = r.F32(); hs.MoveDir = r.F32(); hs.MoveCool = r.F32(); hs.FlareT = r.F32();
+            hs.Free = (byte)r.Int(); hs.PitchIn = r.F32(); hs.RollIn = r.F32(); hs.AimYaw = r.F32(); hs.AimPitch = r.F32();
+            hs.Nose = new(r.F32(), r.F32(), r.F32()); hs.Roof = new(r.F32(), r.F32(), r.F32()); hs.HasAtt = r.Bool(); hs.PullUp = r.Bool(); }
         if (v.Emplacement is { } g) { g.Hp = r.Int(); g.MaxHp = r.Int(); g.InvMax = r.F32(); g.Enabled = r.Int(); g.Rate = r.Int(); }
     }
 

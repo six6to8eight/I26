@@ -23,6 +23,8 @@ public partial class Voice3D : AudioStreamPlayer3D
 
     /// <summary>The voice's own volume, before the distance.</summary>
     public float BaseDb { get; set; }
+    /// <summary>I26: a further gain on top of BaseDb (an aircraft's engine winding down, CarNode.UpdateAircraftEngine).</summary>
+    public float GainDb { get; set; }
 
     /// <summary>The voice's own pitch (an engine loop's, from its rpm), before the Doppler shift: what <see cref="AudioStreamPlayer3D.PitchScale"/> is set to, times the shift.</summary>
     public float BasePitch { get; set; } = 1f;
@@ -203,7 +205,7 @@ public partial class Voice3D : AudioStreamPlayer3D
         // The player's own car's voices in the cockpit sit at the listener: centred, at full volume
         bool atEar = IsInsideTree() && GetParent() is { } car && PlayerCar?.Invoke() == car && Ds3d.AtListener(true, InCockpit?.Invoke() == true);
         PanningStrength = atEar ? 0 : 1;
-        float db = BaseDb + (ear is null || atEar || !IsInsideTree() ? 0 : Ds3d.AttenuationDb(GlobalPosition.DistanceTo(ear.GlobalPosition), MinDistance));
+        float db = BaseDb + GainDb + (ear is null || atEar || !IsInsideTree() ? 0 : Ds3d.AttenuationDb(GlobalPosition.DistanceTo(ear.GlobalPosition), MinDistance));
         // a car at a NaN position (a respawn or a lost snapshot) would set a NaN volume: the engine logs an error for every voice, every frame
         if (!float.IsNaN(db)) VolumeDb = db;
         float pitch = BasePitch * (ear is null || atEar || !IsInsideTree() ? 1f : Doppler(ear));
