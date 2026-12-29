@@ -1053,6 +1053,8 @@ public sealed partial class Combat(SimWorld world, Func<string, EffectDef?> effe
         float dt = frameDt;
         int batched = 0; float batchDt = 0;
         bool batch = def.Kind is 1 or 0x12;
+        // I26: a landed Phantom's Craterizer drops nothing (the carpet bomb is an air drop only): no shot, no ammo, no cycle
+        if (def.Kind == CraterKind && GroundedPhantom(v)) { w.Trigger = false; w.BurstLeft = 0; }
         // deviation (docs/deviations.md "Flame streams' length"): a flame weapon held with ammo grows its stream every tick
         bool flameHeld = def.Kind is 9 or 10 or 11 && w.Trigger && w.Hp > 0 && !IsDead(v) && (w.Ammo != 0 || UnlimitedAmmo);
         void FireOne(float pre)

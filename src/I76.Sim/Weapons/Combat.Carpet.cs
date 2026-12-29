@@ -61,9 +61,19 @@ public sealed partial class Combat
     public static bool Carpets(Vehicle v) =>
         PilotFlight.Flown(v) && (v.Flags & (HeliStep.Landed | VehicleFlags.Dead)) == 0;
 
-    /// <summary>The car's Craterizer with a stick left (the sight's), or none.</summary>
+    /// <summary>A live Phantom on the ground: its Craterizer drops nothing (no ordinary bomb either).</summary>
+    public static bool GroundedPhantom(Vehicle v) =>
+        v.Heli is not null && PilotFlight.KindOf(v) == PilotFlight.Craft.Phantom
+        && (v.Flags & HeliStep.Landed) != 0 && (v.Flags & VehicleFlags.Dead) == 0;
+
+    /// <summary>The car's working Craterizer (the sight's; one with a stick left first), or none.</summary>
     public Weapon? CarpetWeapon(Vehicle v) =>
-        Carpets(v) && v.Armory is { } a ? a.Weapons.FirstOrDefault(w => w.Def.Kind == CraterKind && w.Hp > 0 && (w.Ammo > 0 || Unlimited(v))) : null;
+        Carpets(v) && v.Armory is { } a
+            ? a.Weapons.FirstOrDefault(w => w.Def.Kind == CraterKind && w.Hp > 0 && HasStick(v, w))
+              ?? a.Weapons.FirstOrDefault(w => w.Def.Kind == CraterKind && w.Hp > 0)
+            : null;
+
+    private bool HasStick(Vehicle v, Weapon w) => w.Ammo > 0 || Unlimited(v);
 
     /// <summary>The shot's stick: replaces the one timed bomb (the ammo is the shot's: one a stick).</summary>
     private void StartStick(Vehicle v, Weapon w)
@@ -250,7 +260,8 @@ public sealed partial class Combat
         if (wi < 0 || (a.Selected != wi && !a.Group.Contains(wi))) return 0;
         float dt = FrameDt > 0 ? FrameDt : 102f / 2048f;
         // Timing fires only when the tick outlasts both waits
-        cooling = w.WaitA >= dt || w.WaitB >= dt || Sticks.Exists(s => s.Plane == v);
+        // (out of ammo it stays red: no stick can go)
+        cooling = !HasStick(v, w) || w.WaitA >= dt || w.WaitB >= dt || Sticks.Exists(s => s.Plane == v);
         if (v.Heli is not { } h) return 0;
         var ghost = new Vehicle
         {

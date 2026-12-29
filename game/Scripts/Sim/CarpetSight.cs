@@ -8,7 +8,7 @@ namespace I76.Game.Sim;
 /// drawn as a green disc per bomb and a translucent band
 /// under the line, each vertex draped on the drawn ground 0.35 m up, depth-tested so the aircraft (or a hill) in front hides it. Redrawn every frame, so it follows the plane's
 /// speed, height, climb and turn (a turn bends the stick). Green when a stick can go, red from a release until the Craterizer's
-/// cycle lets the next go. Only with the Craterizer selected (CarpetPreview).
+/// cycle lets the next go, and red throughout with no ammo. Only with the Craterizer selected (CarpetPreview).
 /// </summary>
 public partial class CarpetSight : MeshInstance3D
 {

@@ -300,6 +300,57 @@ public class PilotFlightTests
         Assert.False(still);
     }
 
+    private static (SimWorld world, Vehicle v, Weapon w, Combat c) CraterizerPhantom(bool landed, int ammo)
+    {
+        var ground = new Ground((x, z) => 0f);
+        var world = new SimWorld(ground, new I76.Sim.Rng.CrtRand(1));
+        float height = landed ? 0f : 80f;
+        var v = new Vehicle { Heli = new HeliState { Air = landed ? 0 : 110, Height = height, Yaw = 0, HasYaw = true }, EngineNumber = 41, ObjectClass = 9 };
+        v.Flags = VehicleFlags.EngineOn | (landed ? HeliStep.Landed : 0);
+        v.Pos = new Double3(0, height + (landed ? 0 : 10), 0);
+        v.Vel = landed ? Vector3.Zero : new Vector3(0, 0, 110);
+        v.Rot = HeliStep.Basis(Vector3.UnitY, Vector3.UnitZ);
+        world.Vehicles.Add(v);
+        world.Player = v;
+        var def = I76.Sim.Weapons.Armory.HandgunDef(1) with
+        {
+            Class = 6, Tier = 7, Kind = Combat.CraterKind, Rate = 0.5f, Burst = 1, Delay = 3, Speed = 5, Life = 4, Spread = 0, Ammo = 4,
+            Ordnance = new I76.Formats.Bwd2.OrdnanceDef(Combat.CraterKind, 5, 0, 0, 0, ["", "", "", ""], ["", "", "", ""]),
+        };
+        var w = new Weapon
+        {
+            Def = def, Hardpoint = new I76.Formats.Bwd2.Hardpoint("hp", 0, 1, 1, new I76.Formats.Bwd2.Transform([1, 0, 0, 0, 1, 0, 0, 0, 1], [0, -1, 0])),
+            Style = 1, MountKind = 1, BaseRot = Rows.Identity, Hp = 300, MaxHp = 300, Damage = 900, Ammo = ammo,
+        };
+        var a = new Armory();
+        a.Weapons.Add(w); a.LoadOrder.Add(w); a.Selected = 0;
+        v.Armory = a;
+        return (world, v, w, new Combat(world, _ => null));
+    }
+
+    /// <summary>I26: a landed Phantom's Craterizer drops nothing, not even the ordinary timed bomb, and spends no ammo.</summary>
+    [Fact]
+    public void ALandedPhantomsCraterizerDropsNothing()
+    {
+        var (world, v, w, c) = CraterizerPhantom(landed: true, ammo: 4);
+        Assert.True(Combat.GroundedPhantom(v));
+        for (int i = 0; i < 60; i++) { w.Trigger = true; c.Frame(Dt); }
+        Assert.Equal(4, w.Ammo);
+        Assert.Empty(c.Events.OfType<ShotFired>());
+        Assert.Empty(c.Sticks);
+        Assert.Equal(0, c.CarpetPreview(v, new Vector3[Combat.CarpetCount], out _));
+    }
+
+    /// <summary>I26: out of ammo in the air the carpet sight still shows, and stays red.</summary>
+    [Fact]
+    public void TheCarpetSightStaysRedWithNoAmmo()
+    {
+        var (_, v, _, c) = CraterizerPhantom(landed: false, ammo: 0);
+        int n = c.CarpetPreview(v, new Vector3[Combat.CarpetCount], out bool cooling);
+        Assert.True(n > 0);
+        Assert.True(cooling);
+    }
+
     [Fact]
     public void ThePhantomTurnsWithinItsG()
     {
