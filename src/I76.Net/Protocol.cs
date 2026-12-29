@@ -14,7 +14,7 @@ namespace I76.Net;
 public static class Protocol
 {
     /// <summary>Bumped whenever a message's layout changes; a client of another version is turned away.</summary>
-    public const ushort Version = 37;   // 37: the new flight model (JoinAccept.FlightModel, 20-byte CarInput, the Phantom's state in OwnMotion, RoundState.AirDrop)
+    public const ushort Version = 36009;   // EXPERIMENTAL 36x9 (upstream 36 x 1000 + the experimental build's number): joins only the same experimental build. 37 upstream would be: the new flight model (JoinAccept.FlightModel, 20-byte CarInput, the Phantom's state in OwnMotion, RoundState.AirDrop)
     /// <summary>The first thing in a join request, so that stray packets are refused before they are read.</summary>
     public const string Magic = "I76N";
     public const int DefaultPort = 7676;

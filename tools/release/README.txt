@@ -1,6 +1,19 @@
 I26 @BUILD@
 ===========================
 
+EXPERIMENTAL BUILD. This is not an official I26 release: it comes from the fork
+https://github.com/six6to8eight/I26 (branch "experimental"), where new features
+are tried out before they are offered to I26 itself
+(https://github.com/vahokif/I26). Things may break or change between builds.
+See the release's notes for what is new in it, and report problems at
+https://github.com/six6to8eight/I26/issues, not to the I26 project.
+
+- It keeps its own settings, saves and logs (user folder "I26_experimental"),
+  apart from a stock I26's, and shares your saved car variants with it.
+- Online it plays only with the same experimental build (network protocol
+  36x9); it can't join or host games with stock I26.
+- It doesn't check for updates: watch the fork's releases for new builds.
+
 I26 is a fan-made reimplementation of Interstate '76 (Activision, 1997) and
 its Nitro Pack, built on the Godot engine. It plays the original game from
 your own copy of the files, with a modern renderer and, if you like, the 1997
