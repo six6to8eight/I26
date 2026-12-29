@@ -18,7 +18,7 @@ public static class UpdateCheck
     // A fork that publishes its own builds sets these three (and nothing else) to follow its releases.
 
     /// <summary>The repository whose releases these builds follow.</summary>
-    public const string Repo = "vahokif/I26";
+    public const string Repo = "six6to8eight/I26";   // EXPERIMENTAL (docs/EXPERIMENTAL.md)
 
     /// <summary>
     /// Whether a release's minimum version is enforced. Off (the default), a build asks only with Check for Updates on, and a release's
@@ -26,13 +26,13 @@ public static class UpdateCheck
     /// version asks at start even with Check for Updates off (which then only hides the "version X available" line), so a retired build
     /// cannot be played until it is updated.
     /// </summary>
-    public const bool EnforceRetirement = false;
+    public const bool EnforceRetirement = true;   // EXPERIMENTAL
 
     /// <summary>
     /// Whether the builds and releases are experimental ones: tags "BASE-exp.YYYY.MM.DD.N" (ci-52-exp.2026.12.29.1), published as
     /// pre-releases. Off (the default), such a version is unreadable, as any other that is not plain numbers.
     /// </summary>
-    public const bool ExperimentalReleases = false;
+    public const bool ExperimentalReleases = true;   // EXPERIMENTAL
 
     /// <summary><see cref="EnforceRetirement"/>, which a test may change.</summary>
     public static bool Enforce { get; set; } = EnforceRetirement;

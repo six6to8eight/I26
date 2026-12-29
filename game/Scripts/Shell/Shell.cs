@@ -191,7 +191,7 @@ public partial class Shell : CanvasLayer
         }
     }
     /// <summary>Where Nitro's saved chassis variants go (the original's addon\&lt;stem&gt;&lt;n&gt;.vcf), apart from the base game's.</summary>
-    public const string NitroAddon = "user://nitro/addon";
+    public static string NitroAddon => SharedUserData.NitroAddon; // EXPERIMENTAL: shared with the stock build (SharedUserData)
     private MeleeData? _scenarioCars;
     /// <summary>Nitro's scenario cars (nitscar.def, 31).</summary>
     public MeleeData ScenarioCars => _scenarioCars ??= new MeleeData(Vfs, NitroLists.ScenarioCars(Install), NitroAddon);

@@ -194,4 +194,13 @@ public class UpdateCheckTests
 
     [Fact]
     public void AnEmptyListIsNoRelease() => Assert.Null(UpdateCheck.ParseRelease("[]"));
+
+    /// <summary>EXPERIMENTAL (docs/EXPERIMENTAL.md): this fork's builds follow its own experimental releases, and retirement is binding.</summary>
+    [Fact]
+    public void ThisForkFollowsItsOwnReleasesBindingly()
+    {
+        Assert.Equal("six6to8eight/I26", UpdateCheck.Repo);
+        Assert.True(UpdateCheck.EnforceRetirement);
+        Assert.True(UpdateCheck.ExperimentalReleases);
+    }
 }
