@@ -48,16 +48,16 @@ Its numbers follow a real F-4's handling, scaled for play: the top speed is far 
 and the low end sits 15-25% under the real one's (stall ~150 mph, lift-off ~180 mph).
 
 - **On the ground:** full throttle pushes 4 m/s² against rolling drag (0.3 m/s²) and aero drag (0.00014·v²); brake
-  adds the wheel brakes (3.2 m/s²); the e-brake held streams the **drag chute** (0.0008·v², strong at speed, fading
+  adds the wheel brakes (4 m/s²); the e-brake held streams the **drag chute** (0.0008·v², strong at speed, fading
   as it slows). It can roll only forward.
 - **Steering on the wheels** (`PilotFlight.GroundTurnRate`, after T.O. 1F-4E-1): the steer sets the nosewheel (eased over
   about a third of a second, `HeliState.Side` on the wheels), and the heading turns only as the jet rolls: rate = ground
   speed / radius, so standing still it cannot turn. The radius is the larger of the nosewheel's geometry (6.6 m wheelbase /
   tan of its angle; its reach is 70° to 12 kt, as the F-4's nose gear steering, narrowing to 10° by 70 kt and 3° from
   rotate, where the manual has the rudder alone tracking the runway) and the side load the gear takes (speed² over 0.25 g to
-  30 kt, 0.1 g at 70 kt, 0.05 g from rotate; the manual's taxi turn is 75 ft at 12–13 kt, ~0.18 g, and it warns against
+  30 kt, 0.14 g at 70 kt, 0.07 g from rotate; the manual's taxi turn is 75 ft at 12–13 kt, ~0.18 g, and it warns against
   nose gear steering above taxi speed). The heading turns at most 15°/s. Measured at full steer: a crawl pivots about
-  the inner main wheel (as the manual's locked brake), 12 kt turns ~25 m, 39 kt ~6°/s, 70 kt ~1.6°/s, rotate ~0.5°/s.
+  the inner main wheel (as the manual's locked brake), 12 kt turns ~25 m, 39 kt ~6°/s, 70 kt ~2.2°/s, rotate ~0.7°/s (the side-load limits above).
 - **Engine off and start:** with the engine off it neither rolls nor turns. The key starts it, and the start takes 8 s
   (a real J79 takes ~30 s to idle): the engine-driven hydraulics come up first, so the nosewheel answers the steer after 3 s (the jet turning once it rolls);
   the thrust eases in over the last 2 s. The countdown rides in `HeliState.Thrust`, which the plane otherwise never uses.
@@ -93,7 +93,7 @@ and the low end sits 15-25% under the real one's (stall ~150 mph, lift-off ~180 
   round out above the ground. Climbing costs airspeed and diving
   gains it (g·sin of the path angle), within the floor and the top. Lowering the height all the way to 0 is the
   approach: the sink eases off with height, to a 1.5 m/s flare.
-- **Landing roll:** from the 52 m/s touchdown with the throttle back, about **365 m** on the brakes and **290 m** with
+- **Landing roll:** from the 52 m/s touchdown with the throttle back, about **300 m** on the brakes, less with
   the chute as well; faster touchdowns need more.
 - **Touchdown:** flat ground, sinking slower than 6 m/s on a path no steeper than about 8° and banked less than 20° lands it; anything else is a crash.
   Once it has stopped, the key switches the engine off (off the radar) and on again. The key does nothing in the air.

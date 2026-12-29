@@ -48,9 +48,9 @@ public static class PilotFlight
     public const float PlaneRotate = 60f, PlaneMinSpeed = 52f, PlaneMaxSpeed = 130f;
     /// <summary>
     /// The ground roll (m/s²): afterburner thrust, rolling drag, aero drag k·v², the wheel brakes (anti-skid limited) and the
-    /// drag chute (held e-brake, k·v²). Take-off ~525 m and ~17 s; landing from 52 m/s ~365 m on the brakes, ~290 m with the chute.
+    /// drag chute (held e-brake, k·v²). Take-off ~525 m and ~17 s; landing from 52 m/s ~300 m on the brakes, ~245 m with the chute.
     /// </summary>
-    public const float PlaneGroundAccel = 4f, PlaneRollDrag = 0.3f, PlaneAeroDrag = 0.00014f, PlaneBrake = 3.2f, PlaneChute = 0.0008f;
+    public const float PlaneGroundAccel = 4f, PlaneRollDrag = 0.3f, PlaneAeroDrag = 0.00014f, PlaneBrake = 4f, PlaneChute = 0.0008f;
     /// <summary>In the air: the engine's pull toward the commanded airspeed (m/s²), its slew (m/s per second), the bleed per G over 1 (m/s²).</summary>
     public const float PlaneAirAccel = 6f, PlaneAirDecel = 5f, PlaneSpeedSlew = 20f, PlaneInducedDrag = 0.5f;
     /// <summary>
@@ -78,9 +78,9 @@ public static class PilotFlight
     /// <summary>The nosewheel's reach (rad) at a ground speed (m/s): 70° to 12 kt, 10° by 70 kt, 3° from rotate.</summary>
     public static float NoseWheelReach(float speed) =>
         speed <= 6.5f ? 1.2217f : speed <= 36f ? Lerp(1.2217f, 0.1745f, (speed - 6.5f) / 29.5f) : speed <= PlaneRotate ? Lerp(0.1745f, 0.0524f, (speed - 36f) / (PlaneRotate - 36f)) : 0.0524f;
-    /// <summary>The lateral acceleration the gear takes (m/s²): 0.25 g to 30 kt, 0.1 g at 70 kt, 0.05 g from rotate.</summary>
+    /// <summary>The lateral acceleration the gear takes (m/s²): 0.25 g to 30 kt, 0.14 g at 70 kt, 0.07 g from rotate (a little over the manual's for play).</summary>
     public static float GroundSideLoad(float speed) =>
-        speed <= 15f ? 2.5f : speed <= 36f ? Lerp(2.5f, 1f, (speed - 15f) / 21f) : speed <= PlaneRotate ? Lerp(1f, 0.5f, (speed - 36f) / (PlaneRotate - 36f)) : 0.5f;
+        speed <= 15f ? 2.5f : speed <= 36f ? Lerp(2.5f, 1.4f, (speed - 15f) / 21f) : speed <= PlaneRotate ? Lerp(1.4f, 0.7f, (speed - 36f) / (PlaneRotate - 36f)) : 0.7f;
     /// <summary>The heading's turn rate on the wheels (rad/s, + to the right as the steer) for a nosewheel command (−1..1) at a ground speed.</summary>
     public static float GroundTurnRate(float nose, float speed)
     {
@@ -321,6 +321,7 @@ public static class PilotFlight
                 flags &= ~HeliStep.Landed;
                 h.Height = 30f;
                 h.Air = System.Math.Clamp(speed, PlaneMinSpeed, PlaneMaxSpeed);
+                h.Side = 0;
                 // level along its path, not the ground's normal below (past the edge that is the cliff's face or the slope under it)
                 up = PathUp(f, speed, h.Climb);
             }
@@ -345,6 +346,8 @@ public static class PilotFlight
                 h.Height = 30f;
                 h.Air = speed;
                 h.Climb = 3f;
+                // wings level off the runway: HeliState.Side was the nosewheel; in the air it is the bank, eased in from level
+                h.Side = 0;
                 // the airspeed cap is on the path: the climb comes out of the speed (a fast touch-and-go)
                 speed = MathF.Sqrt(MathF.Max(speed * speed - 9f, 0));
             }

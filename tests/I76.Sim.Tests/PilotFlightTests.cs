@@ -332,7 +332,7 @@ public class PilotFlightTests
         var v = Craft(41);
         LandFromCruise(v);
         float brakes = Roll(v, chute: false);
-        Assert.InRange(brakes, 300f, 450f);
+        Assert.InRange(brakes, 250f, 340f);
         Key(v, Flat);
         Assert.False(Combat.IsLive(v));
         var w = Craft(41);
@@ -408,7 +408,7 @@ public class PilotFlightTests
             var (rate, speed) = GroundTurn(target);
             float g = speed * rate / 9.8f;
             Assert.True(g <= 0.26f, $"{g} g sideways at {speed} m/s");
-            if (speed > 35f) Assert.True(rate < 0.035f, $"{rate * 57.3f}°/s at {speed} m/s: a runway correction, not a turn");
+            if (speed > 35f) Assert.True(rate < 0.045f, $"{rate * 57.3f}°/s at {speed} m/s: a runway correction, not a turn");
         }
     }
 
@@ -421,6 +421,24 @@ public class PilotFlightTests
         Assert.InRange(v.Speed, PilotFlight.PlaneRotate, PilotFlight.PlaneRotate * 1.25f + 0.01f);
         Run(v, Flat, 1f, c => { c.Throttle = 1; c.Heli!.Lift = 1; });
         Assert.True((v.Flags & HeliStep.Landed) == 0, "pulled up at speed");
+    }
+
+    [Fact]
+    public void ThePhantomLeavesTheRunwayWingsLevelAndEasesIntoTheBank()
+    {
+        // full steer held through the roll and the rotate: the nosewheel's lock is not carried into the air as a bank
+        var v = Craft(41);
+        Run(v, Flat, 30f, c => c.Throttle = 1);
+        int i = 0;
+        for (; i < 400 && (v.Flags & HeliStep.Landed) != 0; i++)
+        {
+            v.Throttle = 1; v.Steer = 1; v.Heli!.Lift = 1;
+            HeliStep.Frame(v, Flat, Dt, true, null, pilot: true);
+        }
+        Assert.True((v.Flags & HeliStep.Landed) == 0, "lifted off");
+        Assert.True(MathF.Abs(v.Heli!.Side) < 0.25f, $"level off the runway: {v.Heli.Side}");
+        Run(v, Flat, 1.5f, c => { c.Throttle = 1; c.Steer = 1; });
+        Assert.True(v.Heli.Side > 0.9f, $"banked in by then: {v.Heli.Side}");
     }
 
     [Fact]
