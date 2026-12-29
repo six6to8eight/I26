@@ -307,7 +307,7 @@ public sealed partial class EscapeMenu : Control
                 else if (m == 9) { Settings.AssistedSteering = _snap.AssistedSteering; it.Value = Settings.AssistedSteering ? 1 : 0; I76.Game.Sim.SimDriver.AssistedSteering = Settings.AssistedSteering; }
             },
         });
-        // I26 Enhanced Flight's three: the Phantom's arcade free flight, from the next tick
+        // I26 the Phantom's control rows (Phantom Controls below), from the next tick
         void FlightRow(string label, Func<ShellSettings, bool> get, Action<ShellSettings, bool> set) { _play.Items.Add(FlightItem(label, get, set)); _flight.Items.Add(FlightItem(label, get, set)); }
         Item FlightItem(string label, Func<ShellSettings, bool> get, Action<ShellSettings, bool> set) => new Item
         {
@@ -320,7 +320,20 @@ public sealed partial class EscapeMenu : Control
             },
         };
         _flight.Items.Clear();
-        FlightRow(PlayOptionsScreen.EnhancedFlightRow, st => st.EnhancedFlight, (st, v) => st.EnhancedFlight = v);
+        // Phantom Controls: Standard / Enhanced / Dual Stick, from the next tick after Done
+        Item ControlsItem() => new Item
+        {
+            Flags = Cycle, Label = PlayOptionsScreen.PhantomControlsRow, N = I76.Formats.Input.DualStickFlight.Names.Length, Names = I76.Formats.Input.DualStickFlight.Names,
+            Cb = (it, m) =>
+            {
+                if (m == 6) it.Value = (int)Settings.FlightControls;
+                else if (m == 8) { Settings.FlightControls = _snap.FlightControls = (I76.Formats.Input.PhantomControls)it.Value; Settings.ApplyFlight(); }
+                else if (m == 9) { Settings.FlightControls = _snap.FlightControls; it.Value = (int)Settings.FlightControls; Settings.ApplyFlight(); }
+            },
+        };
+        _play.Items.Add(ControlsItem());
+        _flight.Items.Add(ControlsItem());
+        FlightRow(PlayOptionsScreen.FlightSwapRow, st => st.FlightSwapSticks, (st, v) => st.FlightSwapSticks = v);
         FlightRow(PlayOptionsScreen.FlightInvertRow, st => st.FlightInvert, (st, v) => st.FlightInvert = v);
         FlightRow(PlayOptionsScreen.FlightAssistsRow, st => st.FlightAssists, (st, v) => st.FlightAssists = v);
         // Phantom Sight: checked, the modern symbols over the F-4's optical sight; in play at once

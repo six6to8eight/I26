@@ -3078,7 +3078,7 @@ public partial class Main : Node3D
         bool focused = DisplayServer.WindowIsFocused() || System.Environment.GetEnvironmentVariable("I76_MOUSE") is not null;   // (a capture's off-screen window is never focused)
         // the network game's standings locked up show the pointer, as a menu does (the view's zoom is left as it is)
         // Enhanced Flight's mouse aim needs the pointer captured whatever the Mouse Camera settings
-        bool flight = EnhancedFlightInput.Active;
+        bool flight = EnhancedFlightInput.MouseAims;
         if (flight) EnhancedFlightInput.PollFreeLook();
         var mode = CursorPolicy.For(inMission && _netHud?.Pointer != true, chase, flight ? System.Math.Max(MouseCamera.Level, I76.Sim.Views.MouseLook.Normal) : MouseCamera.Level,
             focused, MouseCamera.Confine, cockpit, MouseCamera.CockpitLook || flight);

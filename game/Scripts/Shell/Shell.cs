@@ -1312,12 +1312,24 @@ public sealed class ShellSettings
     /// <summary>Skip Intro Movies from a file of settings version <paramref name="version"/> and its [port] skip_intro (null when absent): a file from before version 13 has none, so off.</summary>
     public static bool SkipIntroFrom(int version, bool? stored) => version >= 13 && stored == true;
     /// <summary>
-    /// I26: Play Options' Enhanced Flight, Flight Invert Pitch and Flight Assists (shell.cfg [port] enhanced_flight, flight_invert,
-    /// flight_assists; settings version 14): the Phantom's arcade free flight (docs/pilot-flight.md). Off, not inverted, assists on.
+    /// I26: Play Options' Phantom Controls (shell.cfg [port] flight_controls = standard | enhanced | dualstick; docs/pilot-flight.md):
+    /// how the Phantom is flown under the new flight model. Standard (the height hold) by default. No version step: absent, it is read
+    /// from Enhanced Flight's old on/off ([port] enhanced_flight, settings version 14), which is still written for older builds.
     /// </summary>
-    public bool EnhancedFlight { get; set; }
-    /// <summary>Enhanced Flight's three to the input (EnhancedFlightInput), as they load and as the rows change.</summary>
-    public void ApplyFlight() => (I76.Game.EnhancedFlightInput.Enabled, I76.Game.EnhancedFlightInput.Invert, I76.Game.EnhancedFlightInput.Assists) = (EnhancedFlight, FlightInvert, FlightAssists);
+    public I76.Formats.Input.PhantomControls FlightControls { get; set; }
+    /// <summary>The free flight (Enhanced or Dual Stick) is chosen.</summary>
+    public bool EnhancedFlight => FlightControls != I76.Formats.Input.PhantomControls.Standard;
+    /// <summary>Phantom Controls from the stored [port] flight_controls (null when absent) and the older enhanced_flight on/off.</summary>
+    public static I76.Formats.Input.PhantomControls ControlsFrom(string? stored, bool legacyEnhanced) =>
+        I76.Formats.Input.DualStickFlight.Parse(stored) ?? (legacyEnhanced ? I76.Formats.Input.PhantomControls.Enhanced : I76.Formats.Input.PhantomControls.Standard);
+    /// <summary>
+    /// I26: Play Options' Swap Flight Sticks (shell.cfg [port] flight_swap_sticks, written only when on): Dual Stick's pitch and roll on the
+    /// left stick, throttle and yaw on the right. No version step: absent, off.
+    /// </summary>
+    public bool FlightSwapSticks { get; set; }
+    /// <summary>The Phantom Controls rows to the input (EnhancedFlightInput), as they load and as the rows change.</summary>
+    public void ApplyFlight() => (I76.Game.EnhancedFlightInput.Mode, I76.Game.EnhancedFlightInput.SwapSticks, I76.Game.EnhancedFlightInput.Invert, I76.Game.EnhancedFlightInput.Assists)
+        = (FlightControls, FlightSwapSticks, FlightInvert, FlightAssists);
     public bool FlightInvert { get; set; }
     /// <summary>
     /// I26: Play Options' Phantom Sight (shell.cfg [port] phantom_sight_modern, written only when on): the Phantom's cockpit gunsight
@@ -1530,7 +1542,10 @@ public sealed class ShellSettings
         s.SkipIntro = SkipIntroFrom(version, c.HasSectionKey("port", "skip_intro") ? (bool)c.GetValue("port", "skip_intro") : null);
         // version 14 added Enhanced Flight: older files have none, so off (not inverted, assists on)
         bool? Key(string k) => c.HasSectionKey("port", k) ? (bool)c.GetValue("port", k) : null;
-        (s.EnhancedFlight, s.FlightInvert, s.FlightAssists) = FlightFrom(version, Key("enhanced_flight"), Key("flight_invert"), Key("flight_assists"));
+        (bool legacyEnhanced, s.FlightInvert, s.FlightAssists) = FlightFrom(version, Key("enhanced_flight"), Key("flight_invert"), Key("flight_assists"));
+        // no version step: Phantom Controls (absent, from Enhanced Flight's on/off), Swap Flight Sticks (absent, off)
+        s.FlightControls = ControlsFrom(c.HasSectionKey("port", "flight_controls") ? (string)c.GetValue("port", "flight_controls") : null, legacyEnhanced);
+        s.FlightSwapSticks = Key("flight_swap_sticks") == true;
         s.PhantomSightModern = Key("phantom_sight_modern") == true;
         // no version step: absent (a new player, or a file from before the key), on; the branch-era keyboard_steering key's "original" is off
         s.AssistedSteering = c.HasSectionKey("port", "assisted_steering")
@@ -1622,7 +1637,9 @@ public sealed class ShellSettings
         c.SetValue("port", "sim_rate", SimRate);
         if (SimRateWarned) c.SetValue("port", "sim_rate_warned", true);
         c.SetValue("port", "auto_reverse", AutoReverse);
-        c.SetValue("port", "enhanced_flight", EnhancedFlight);
+        c.SetValue("port", "flight_controls", I76.Formats.Input.DualStickFlight.Key(FlightControls));
+        c.SetValue("port", "enhanced_flight", EnhancedFlight);   // older builds' on/off (Dual Stick reads as on there)
+        if (FlightSwapSticks) c.SetValue("port", "flight_swap_sticks", true);
         c.SetValue("port", "flight_invert", FlightInvert);
         c.SetValue("port", "flight_assists", FlightAssists);
         if (PhantomSightModern) c.SetValue("port", "phantom_sight_modern", true);
@@ -1730,15 +1747,15 @@ public sealed class ShellSettings
             "assisted_steering", "auto_reverse", "briefing_while_loading", "brush_impacts", "camera_return", "car_interiors", "car_reset",
             "cb_mic", "cb_radio", "cb_voice", "chase_crosshair", "checkpoints", "cloud_shadows", "clouds", "coop_damage", "coop_own_car",
             "coop_rolling_start", "coop_scale", "crash_blur", "dash_3d", "dev_fps", "developer", "developer_tools", "draw_distance",
-            "editor_music", "enhanced_flight", "flight_assists", "flight_invert", "flight_model", "force_feedback", "fov", "garage_3d",
-            "hd_menu_art", "hd_sounds", "hd_textures", "hidden_content", "host_crosshair", "host_flight_model", "host_smooth_terrain",
-            "host_turret_slew", "hud_bottom_row", "hud_position", "hud_top_row", "ignition_stays_on", "keep_mouse_in_window",
-            "keyboard_steering", "lamp_halo", "lamp_ramp", "log_file", "look_1997", "map_downloads", "max_fps", "modern_physics",
-            "motion_blur", "mouse_camera", "mouse_cockpit", "mouse_invert_y", "mouse_sensitivity", "muzzle_reach", "net_names",
-            "palette_grade", "phantom_sight_modern", "render_scale", "renderer", "resolution", "rumble", "rumble_strength", "seed",
-            "share_maps", "sim_rate", "sim_rate_warned", "skip_intro", "smooth_terrain", "software_renderer", "spectator_feed", "telemetry",
-            "telemetry_format", "turret_slew", "tyre_dust", "unlim_turrets", "update_check", "vegetation", "vsync", "wheel_cycle_weapon",
-            "zoom_reset"
+            "editor_music", "enhanced_flight", "flight_assists", "flight_controls", "flight_invert", "flight_model", "flight_swap_sticks",
+            "force_feedback", "fov", "garage_3d", "hd_menu_art", "hd_sounds", "hd_textures", "hidden_content", "host_crosshair",
+            "host_flight_model", "host_smooth_terrain", "host_turret_slew", "hud_bottom_row", "hud_position", "hud_top_row",
+            "ignition_stays_on", "keep_mouse_in_window", "keyboard_steering", "lamp_halo", "lamp_ramp", "log_file", "look_1997",
+            "map_downloads", "max_fps", "modern_physics", "motion_blur", "mouse_camera", "mouse_cockpit", "mouse_invert_y",
+            "mouse_sensitivity", "muzzle_reach", "net_names", "palette_grade", "phantom_sight_modern", "render_scale", "renderer",
+            "resolution", "rumble", "rumble_strength", "seed", "share_maps", "sim_rate", "sim_rate_warned", "skip_intro", "smooth_terrain",
+            "software_renderer", "spectator_feed", "telemetry", "telemetry_format", "turret_slew", "tyre_dust", "unlim_turrets",
+            "update_check", "vegetation", "vsync", "wheel_cycle_weapon", "zoom_reset"
         }.Select(k => ("port", k))));
 
     /// <summary>

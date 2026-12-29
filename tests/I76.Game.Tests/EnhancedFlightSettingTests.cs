@@ -3,7 +3,7 @@ using Xunit;
 
 namespace I76.Game.Tests;
 
-/// <summary>Play Options' Enhanced Flight (docs/pilot-flight.md): off by default, assists on, a file of version 14 on keeps the choice.</summary>
+/// <summary>Play Options' Phantom Controls and its rows (docs/pilot-flight.md): Standard by default, assists on, an older file's Enhanced Flight kept.</summary>
 public class EnhancedFlightSettingTests
 {
     [Fact]
@@ -67,8 +67,38 @@ public class EnhancedFlightSettingTests
     public void TheyArePlayOptionsRows()
     {
         Assert.Contains("Flight Model", PlayOptionsScreen.PortRows);
-        Assert.Contains("Enhanced Flight", PlayOptionsScreen.PortRows);
+        Assert.Contains("Phantom Controls", PlayOptionsScreen.PortRows);
+        Assert.Contains("Swap Flight Sticks", PlayOptionsScreen.PortRows);
         Assert.Contains("Flight Invert Pitch", PlayOptionsScreen.PortRows);
         Assert.Contains("Flight Assists", PlayOptionsScreen.PortRows);
+        // the old on/off row is gone: one row names the three
+        Assert.DoesNotContain("Enhanced Flight", PlayOptionsScreen.PortRows);
+        // together, Phantom Controls first, as the list shows them
+        int at = System.Array.IndexOf(PlayOptionsScreen.PortRows, PlayOptionsScreen.PhantomControlsRow);
+        Assert.Equal([PlayOptionsScreen.FlightSwapRow, PlayOptionsScreen.FlightInvertRow, PlayOptionsScreen.FlightAssistsRow], PlayOptionsScreen.PortRows[(at + 1)..(at + 4)]);
+    }
+
+    /// <summary>
+    /// Phantom Controls (Standard / Enhanced / Dual Stick): a new player's is Standard; [port] flight_controls names it; a file without
+    /// it (an older one) takes it from Enhanced Flight's on/off.
+    /// </summary>
+    [Theory]
+    [InlineData(null, false, I76.Formats.Input.PhantomControls.Standard)]
+    [InlineData(null, true, I76.Formats.Input.PhantomControls.Enhanced)]
+    [InlineData("standard", true, I76.Formats.Input.PhantomControls.Standard)]
+    [InlineData("enhanced", false, I76.Formats.Input.PhantomControls.Enhanced)]
+    [InlineData("dualstick", false, I76.Formats.Input.PhantomControls.DualStick)]
+    [InlineData("junk", true, I76.Formats.Input.PhantomControls.Enhanced)]
+    public void PhantomControlsComeFromTheirKeyOrTheOldOnOff(string? stored, bool legacyOn, I76.Formats.Input.PhantomControls want) =>
+        Assert.Equal(want, ShellSettings.ControlsFrom(stored, legacyOn));
+
+    [Fact]
+    public void ANewPlayerHasStandardControlsAndTheSticksUnswapped()
+    {
+        var s = new ShellSettings();
+        Assert.Equal(I76.Formats.Input.PhantomControls.Standard, s.FlightControls);
+        Assert.False(s.FlightSwapSticks);
+        s.FlightControls = I76.Formats.Input.PhantomControls.DualStick;
+        Assert.True(s.EnhancedFlight);   // what older builds read as on
     }
 }

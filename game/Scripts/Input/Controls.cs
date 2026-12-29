@@ -414,8 +414,26 @@ public static class Controls
     {
         Refresh();
         _ = Table;
-        _axes.Update(Pads, TermDown);
+        _axes.Update(Pads, TermDown, SticksClaimed ? DualStickFlight.Claims : null);
     }
+
+    /// <summary>
+    /// I26 Dual Stick flies (EnhancedFlightInput): the first pad's sticks and triggers are its own, so the camera rows and the throttle and
+    /// steer rows read nothing from them (<see cref="DualStickFlight.Claims"/>). Renewed every sim tick it flies; it lapses by itself a
+    /// quarter of a second after the last (the mission over, the game paused), so a menu never finds the sticks still taken.
+    /// </summary>
+    public static bool SticksClaimed
+    {
+        get => _claimedAt != 0 && Time.GetTicksMsec() - _claimedAt < 250;
+        set => _claimedAt = value ? System.Math.Max(1UL, Time.GetTicksMsec()) : 0;
+    }
+    private static ulong _claimedAt;
+
+    /// <summary>I26 Dual Stick: the first pad as the game sees it (dead zones applied, no response curve), or null without a standard pad.</summary>
+    public static PadRaw? FlightPad { get { Refresh(); return Pads.Count > 0 && !Pads.IsGeneric(0) ? Pads.Raw(0) : null; } }
+
+    /// <summary>A standard game pad is connected first (Dual Stick needs one; a flight stick or wheel will not do).</summary>
+    public static bool HasStandardPad { get { Refresh(); return Pads.Count > 0 && !Pads.IsGeneric(0); } }
 
     /// <summary>A live stick channel feeds the throttle or steer row (else the keys alone are read).</summary>
     public static bool AxesActive { get { Refresh(); _ = Table; return _axes.Active(Pads); } }

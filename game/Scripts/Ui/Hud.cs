@@ -430,19 +430,32 @@ public partial class FlightReticle : Control
         return s.X < 0 || s.Y < 0 || s.X > size.X || s.Y > size.Y ? null : s.Round();
     }
 
-    /// <summary>For two seconds after the horn key switched the flight mode in a Phantom: which mode it is in now.</summary>
+    /// <summary>How long (ms) the control hint shows once the Phantom's layout changes (first flown this way, a Play Options change, the pad).</summary>
+    private const ulong HintMs = 5000;
+
+    /// <summary>
+    /// The control hint (I26): for a few seconds after what flies the player's Phantom changes, the Phantom Controls mode and
+    /// the layout in force (Dual Stick's sticks as swapped or not, and a missing pad's fallback to Enhanced).
+    /// </summary>
     private void Notice()
     {
-        if (EnhancedFlightInput.ChangedAt == 0 || Time.GetTicksMsec() - EnhancedFlightInput.ChangedAt > 2000 || !EnhancedFlightInput.NewPhantom(Player())) return;
+        ulong at = EnhancedFlightInput.LayoutChangedAt;
+        if (at == 0 || Time.GetTicksMsec() - at > HintMs || !EnhancedFlightInput.NewPhantom(Player())) return;
+        var lines = EnhancedFlightInput.HintLines();
+        if (lines.Length == 0) return;
         bool old = Faithful?.Invoke() == true;
         var size = GetViewportRect().Size;
         float u = Mathf.Max(1f, size.Y / 480f);
         var font = ThemeDB.FallbackFont;
-        int fs = (int)Mathf.Round(16f * u);
-        string text = EnhancedFlightInput.Enabled ? "ENHANCED FLIGHT" : "STANDARD FLIGHT";
-        var ts = font.GetStringSize(text, HorizontalAlignment.Left, -1, fs);
-        var o = new Vector2(Mathf.Round((size.X - ts.X) / 2), Mathf.Round(size.Y * 0.22f));
-        if (!old) font.DrawString(GetCanvasItem(), o + new Vector2(1, 1) * u, text, HorizontalAlignment.Left, -1, fs, new Color(0, 0, 0, 0.6f));
-        font.DrawString(GetCanvasItem(), o, text, HorizontalAlignment.Left, -1, fs, old ? new Color(0.35f, 1f, 0.35f) : new Color(0.95f, 0.95f, 0.95f, 0.95f));
+        float y = Mathf.Round(size.Y * 0.22f);
+        for (int i = 0; i < lines.Length; i++)
+        {
+            int fs = (int)Mathf.Round((i == 0 ? 16f : 11f) * u);
+            var ts = font.GetStringSize(lines[i], HorizontalAlignment.Left, -1, fs);
+            var o = new Vector2(Mathf.Round((size.X - ts.X) / 2), y);
+            if (!old) font.DrawString(GetCanvasItem(), o + new Vector2(1, 1) * u, lines[i], HorizontalAlignment.Left, -1, fs, new Color(0, 0, 0, 0.6f));
+            font.DrawString(GetCanvasItem(), o, lines[i], HorizontalAlignment.Left, -1, fs, old ? new Color(0.35f, 1f, 0.35f) : new Color(0.95f, 0.95f, 0.95f, i == 0 ? 0.95f : 0.85f));
+            y += Mathf.Round(ts.Y + 2 * u);
+        }
     }
 }

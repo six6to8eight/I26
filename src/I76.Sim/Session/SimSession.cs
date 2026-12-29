@@ -403,7 +403,8 @@ public sealed partial class SimSession
         // Enhanced Flight: its switches and axes (all zero without it, so the Phantom flies the height hold)
         bool free = i.Has(CarButtons.Flight);
         h.Free = !free ? (byte)0 : (byte)(PilotFlight.FreeOn | (i.Has(CarButtons.FlightAssist) ? PilotFlight.FreeAssist : 0)
-            | (i.Has(CarButtons.FlightLevel) ? PilotFlight.FreeLevel : 0) | (i.Has(CarButtons.FlightAim) ? PilotFlight.FreeAim : 0));
+            | (i.Has(CarButtons.FlightLevel) ? PilotFlight.FreeLevel : 0) | (i.Has(CarButtons.FlightAim) ? PilotFlight.FreeAim : 0)
+            | (i.Has(CarButtons.FlightYaw) ? PilotFlight.FreeYaw : 0));
         h.PitchIn = free ? System.Math.Clamp(i.Pitch / 32767f, -1f, 1f) : 0;
         h.RollIn = free ? System.Math.Clamp(i.Roll / 32767f, -1f, 1f) : 0;
         h.AimYaw = free ? i.AimYaw * (MathF.PI / 32768f) : 0;
