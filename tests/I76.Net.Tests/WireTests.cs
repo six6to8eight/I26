@@ -15,7 +15,7 @@ public class WireTests
     public void TheProtocolIs34()
     {
         Assert.Equal(37, Protocol.Version);   // 37: the new flight model (the host's word in the join accept, the 20-byte input, the Phantom's state in the own car's motion, a round's air drop); 36: the Christmas extras (the host's word in the join accept, the sleigh and its weapons by name); 35: a wheel's slow state carries the tyre's radius, not its mount; 34: the host's smoothed ground's fingerprint in the join accept, and its ground grid offered before the seat (33: a kill told as a wreck made before the client joined (32: the Fuzz-Buster's warning and the restored cut specials; 31: the cars burning with napalm; 30: co-op poems; 29: a melee arena's own vehicles; 28: the host's Smooth Terrain; 27: the co-op lobby's rename, and the sim's portable maths)
-        Assert.Equal(28, I76.Sim.Save.SnapshotHeader.CurrentVersion);   // 28: the new flight model (HeliState's I26 block, the input's flight axes, the carpet's sticks, a round's air drop and boost); 27: a wheel's tyre radius apart from its mount; 26: the ground grid's hash in the header (25: the craters in the ground; 24: the napalm burns; 23: a car's handguns by their file)
+        Assert.Equal(28, I76.Sim.Save.SnapshotHeader.CurrentVersion);   // 28: the new flight model (HeliState's I26 block, the input's flight axes, the carpet's sticks, a round's air drop); 27: a wheel's tyre radius apart from its mount; 26: the ground grid's hash in the header (25: the craters in the ground; 24: the napalm burns; 23: a car's handguns by their file)
     }
 
     /// <summary>A round's air drop rides in its cold record (protocol 37): a client draws a Phantom's carpet bomb falling, not lying armed.</summary>

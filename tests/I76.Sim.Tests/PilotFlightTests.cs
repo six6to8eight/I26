@@ -90,10 +90,10 @@ public class PilotFlightTests
         heli.Flags = phantom.Flags = HeliStep.Landed;   // engine off
         Assert.True(Combat.IsLive(heli));
         Assert.True(Combat.IsLive(phantom));
-        Assert.False(PilotFlight.OwnRoundsMiss(phantom));
+        Assert.False(PilotFlight.Flown(phantom));
         phantom.Heli!.HasYaw = true;
         Assert.False(Combat.IsLive(phantom));
-        Assert.True(PilotFlight.OwnRoundsMiss(phantom));
+        Assert.True(PilotFlight.Flown(phantom));
     }
 
     /// <summary>Flight Model: Original: a player's Phantom flies the original's model (it lifts straight off the pad on the throttle, no take-off roll).</summary>
@@ -627,10 +627,10 @@ public class PilotFlightTests
         Assert.InRange(MathF.Abs(f.Heading), 0f, 0.01f);
         Assert.True(MathF.Abs(f.Rise) < 30f, $"rise {f.Rise}");
         Assert.InRange(f.Seconds, 6f, 16f);
-        // out of it the guns fire again at once, though it is still over its top speed (I26: its rounds take its speed)
-        Assert.True(v.Vel.Length() > PilotFlight.PlaneMaxSpeed + 1f);
-        Assert.False(PilotFlight.HoldFire(v));
+        // the guns stay held until it is back under its top speed, then fire again
+        Assert.True(PilotFlight.HoldFire(v));
         Run(v, Flat, 8f, c => { c.Throttle = 1; });
+        Assert.False(PilotFlight.HoldFire(v));
         Assert.True(v.Vel.Length() <= PilotFlight.PlaneMaxSpeed + 0.01f);
     }
 

@@ -107,8 +107,8 @@ public static class PilotFlight
     public enum Maneuver : byte { None, BarrelRoll, Immelmann, SplitS, Loop, SpeedBrake, Flares }
     /// <summary>
     /// The aerobatics (barrel roll, Immelmann, split-S, loop) light the afterburner: the airspeed builds at PlaneBoostAccel
-    /// toward PlaneBoostSpeed (165 m/s, 369 mph), above the 130 m/s top, and the guns are held (<see cref="HoldFire"/>) through
-    /// it. After one it sheds the extra at PlaneOverspeedDecel, guns free (its rounds take its speed and can't hit it: <see cref="OwnRoundsMiss"/>).
+    /// toward PlaneBoostSpeed (165 m/s, 369 mph), above the 130 m/s top, and the guns are held (<see cref="HoldFire"/>) until
+    /// it is back under the top, so it cannot fly into its own rounds. After one it sheds the extra at PlaneOverspeedDecel.
     /// The loops pull 9 g (a fighter pilot's limit with a G-suit), so their radius grows with the speed.
     /// </summary>
     public const float PlaneBoostSpeed = 165f, PlaneBoostAccel = 12f, PlaneOverspeedDecel = 12f, PlaneManeuverG = 9f, PlaneSplitSSpeed = 115f, PlaneLoopRadius = 300f;
@@ -144,17 +144,12 @@ public static class PilotFlight
     public static bool Flaring(Vehicle v) => v.Heli is { FlareT: > 0 };
 
     /// <summary>
-    /// The Phantom's guns are held in an aerobatic maneuver. Not for speed: past its top (after a maneuver, on the afterburner) it
-    /// outruns its slower rounds, which can't hit it (<see cref="OwnRoundsMiss"/>).
+    /// The Phantom's guns are held: in an aerobatic maneuver, or faster than its top speed (after one, or on the afterburner), so it
+    /// cannot fly into its own rounds, which leave as the original's do, with none of its speed.
     /// </summary>
     public static bool HoldFire(Vehicle v) => Flown(v) && v.Heli is { } h
-        && h.Move is >= (byte)Maneuver.BarrelRoll and <= (byte)Maneuver.Loop;
+        && (h.Move is >= (byte)Maneuver.BarrelRoll and <= (byte)Maneuver.Loop || v.Vel.Length() > PlaneMaxSpeed + 0.5f);
 
-    /// <summary>
-    /// The Phantom's own rounds never hit it (Combat's shooter exclusion, for good), and leave with its speed along the muzzle
-    /// added (Combat.Spawn): past its top it would otherwise fly through its own 150 m/s machine-gun rounds.
-    /// </summary>
-    public static bool OwnRoundsMiss(Vehicle v) => Flown(v);
     /// <summary>Flat enough to roll on to take off or land: the ground normal's y, about 14°, and the height change over ±10 m.</summary>
     public const float PlaneFlatNormal = 0.97f, PlaneFlatSpan = 10f, PlaneFlatRise = 1.5f;
     /// <summary>The hardest touchdown the gear takes (m/s down), and the bank it takes it at.</summary>
