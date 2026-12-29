@@ -84,6 +84,11 @@ public sealed partial class SimWorld(IGround ground, CrtRand rand)
     /// <see cref="Vehicles.PilotFlight"/>; off, the original's model for every aircraft. The other aircraft and the AI's always fly the original's. docs/pilot-flight.md.
     /// </summary>
     public bool PilotFlight { get; set; }
+    /// <summary>
+    /// I26: called for each human aircraft under <see cref="PilotFlight"/> just before its step, after the AI's tick: the network
+    /// melee's bots fly their Phantoms through it (<see cref="Vehicles.BotPilot"/>); it does nothing for a person's car.
+    /// </summary>
+    public Action<Vehicle>? BotPilot { get; set; }
 
     private static bool Still(Vehicle v) => v.Vel.X * v.Vel.X < 1e-8f && v.Vel.Y * v.Vel.Y < 1e-8f && v.Vel.Z * v.Vel.Z < 1e-8f;
     public Action<Vehicle, float>? ExternalFrame { get; set; }
@@ -134,6 +139,8 @@ public sealed partial class SimWorld(IGround ground, CrtRand rand)
                 // (I26: a pilot-flown Phantom on its wheels lives through a slow knock, PilotFlight.ContactKills)
                 heli.Touched |= PilotFlight && player ? global::I76.Sim.Vehicles.PilotFlight.ContactKills(v, v.Rec) : v.Rec.Hit;
                 v.Rec.Clear();
+                // I26: a bot's aircraft under pilot flight: its pilot's controls over the AI's (BotPilot)
+                if (PilotFlight && player) BotPilot?.Invoke(v);
                 HeliStep.Frame(v, Ground, frameDelta, player, HeliDamage, PilotFlight);
                 continue;
             }

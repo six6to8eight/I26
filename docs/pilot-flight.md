@@ -4,7 +4,8 @@ I26 change, not in the original. The original game flies every aircraft (object 
 Phantom, the hot-air balloon and the UFO) with one helicopter model, `HeliStep.Fly`. The new flight model gives a
 **human's** aircraft a model of its own. For now it covers the **Phantom** only; the helicopters, the UFO and the
 balloon will get theirs later, each in its own way, and until then fly the original's model with the setting on or off.
-The AI's aircraft, and any aircraft once it is shot down, fly the original's model unchanged.
+The AI's aircraft, and any aircraft once it is shot down, fly the original's model unchanged. A network melee's bots are
+players, so a bot's Phantom flies the new model too, flown by `BotPilot` ("Bots in the Phantom").
 
 | | |
 |---|---|
@@ -304,6 +305,49 @@ with Flight Model on Original its rows have no effect.
   It is rendered like the game's own effects: 11025 Hz, 8-bit, mono, 3 s, with a crossfaded seam. Its pitch follows the
   airspeed, from 0.8× at idle to 1.3× at top speed. This applies to every Phantom, the AI's included. Without either
   source sound, it falls back to the file's loop.
+
+## Bots in the Phantom
+
+A network melee's bots (`--bots-ai`, the host form's Bots) are seats whose cars are humans' to the world (`World.Humans`), so
+under the new flight model a bot's Phantom flies this model too. The original's AI steers and throttles it as a helicopter
+(`HeliStep.Steer` / `Throttle`) and has no climb control, so it never pulled the nose up and only rolled about on its wheels.
+`BotPilot` (`src/I76.Sim/Vehicles/BotPilot.cs`) takes the controls over from the AI's after its tick, just before the jet's
+step (`SimWorld.BotPilot`, set by the melee's bots' frame, `MeleeGame.FlyBotPhantom`). Only a bot's Phantom is flown; a
+person's aircraft, the helicopters, the balloon and the UFO are left alone.
+
+- **Take-off.** It presses the key to start a stopped engine and waits out the start. Then it surveys the runs from where it
+  stands: its own heading and 16 compass points, each as far as 600 m in 10 m steps. A step ends a run if the ground rises
+  more than 1.5 m, falls more than 3 m, slopes more than the take-off check's ~14°, crosses a cell the AI treats as impassable, or meets standing scenery (a solid
+  object's sphere in a 14 m corridor; a structure's drive-on surfaces are the ground's). A turn costs 120 m of run a radian.
+  It taxis round onto the best run at 8 m/s (2 m/s near an obstacle; the nose turns only as it rolls). Lined up within about
+  2° on a run long enough to reach the rotate speed (planned at 3.4 m/s², with 40 m spare), it opens the throttle, holds the
+  nosewheel straight from 15 m/s and holds Climb from 55 m/s, so it rotates at 60 m/s. If the run ahead turns out too short
+  at speed, it brakes and surveys again. Where no run is long enough, it taxis to the end of the longest, stops 25 m short
+  of it and turns to another. A bot that has no way out stays put until the bots' stuck rule (`GiveUpSeconds`) blows it up and
+  respawns it somewhere else.
+- **In the air.** Full throttle (the G it can pull grows with the airspeed). The e-brake is never held, so no drag chute
+  and no aerobatics. Climb and Descend set the held height:
+  - **Cruise:** 90 m going to a target, or with none.
+  - **Gun run:** for a ground target 80–1300 m away within about 29° of the nose, the held height that points the path,
+    and so the guns, at the target. The model climbs at half the error between the held height (over the ground 3 s ahead)
+    and its own height, plus a lead for a climb still lagging the aim. It pulls out at 15 m.
+  - **Extend:** past the target and within 1.4 km of it, it flies straight out. With the target off the nose within 700 m
+    it turns away, because inside its turn (some 230 m at the top speed) it could never point at it. Beyond, the AI steers
+    it back round for the next run.
+  - **Flying target:** an aircraft's own height.
+  - **Terrain and walls:** the highest ground in a five-ray fan (±0.9 rad about the path, 15 s ahead) plus 20 m, and the
+    tops of solid objects there, because a structure's walls are not in the ground's heights (altitude.cbt's 409 m wall).
+    It turns hard to the clearer side if the obstacle ahead would be too high to climb over in time: the held height rises
+    at 25 m/s and the path at most 30°, and the turn starts 3 s early.
+- **It never lands.** The held height never goes under 15 m, and the approach is at 0, so once airborne it fights until
+  it dies.
+
+It keeps no state of its own: each tick is decided from the jet and the ground, so a savestate (host migration) needs
+nothing new and the protocol is unchanged. The AI keeps the guns: it fires when a round's predicted miss is within its
+tolerance, which the run's dive provides. A stock Phantom variant is unarmed (docs/deviations.md "Phantom hardpoints"),
+so give the bot seat an armed saved variant. Tests: `BotPilotTests` (made-up ground) and `NetBotTests.ABotTakesThePhantomUpAndStaysThere`
+(Nitro: geomap and altitude take off and stay up for the rest of 2 minutes; N01's plateau has no run, and the jet stops
+short of its edge).
 
 ## Save state (format 28)
 

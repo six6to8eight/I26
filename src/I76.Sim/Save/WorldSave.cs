@@ -16,6 +16,7 @@ namespace I76.Sim
                 .Structural("the mission build's co-op flag", nameof(Coop))
                 .Structural("the damage model's and the game layer's hooks, set again by the build and the host", nameof(CarContact), nameof(External),
                     nameof(HeliDamage), nameof(ExternalFrame))
+                .Structural("the melee's bot pilot hook, set again by its bots' frame", nameof(BotPilot))
                 .Structural("the script host's camera, saved with the host", nameof(Scene));
             // (the craters hang off the ground, which the build makes: they are written in WRLD below, their round trip tested in CraterizerTests)
             a.For<VehicleStep>()
