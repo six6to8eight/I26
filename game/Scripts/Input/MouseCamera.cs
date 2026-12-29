@@ -77,8 +77,8 @@ public static class MouseCamera
     public static void Motion(Vector2 relative)
     {
         if (!Active) return;
-        // I26 Enhanced Flight: the mouse aims the Phantom; the view's only while the free look is held
-        if (EnhancedFlightInput.Active && !EnhancedFlightInput.FreeLook) { EnhancedFlightInput.Mouse(relative); return; }
+        // I26 Enhanced Flight: the mouse aims the Phantom; the view's only while the free look is held (Dual Stick: the view's, as in a car)
+        if (EnhancedFlightInput.MouseAims && !EnhancedFlightInput.FreeLook) { EnhancedFlightInput.Mouse(relative); return; }
         if (!EnhancedFlightInput.FreeLook && (CockpitActive ? !CockpitLook : Level == MouseLook.Off)) return;
         _dx += relative.X;
         _dy += relative.Y;

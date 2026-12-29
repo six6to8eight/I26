@@ -22,8 +22,7 @@ other aircraft differs from the original game: every aircraft flies `HeliStep.Fl
 in-car view and rotor loop, and its horn sounds.
 
 **The horn key.** With the new flight model a Phantom has no horn: the key never sounds (yours, another player's, the AI's
-or a dead pilot's stuck horn), and in your own Phantom it switches Enhanced Flight on and off (a pad's horn button held
-1 s), with a short notice of the mode.
+or a dead pilot's stuck horn), and in your own Phantom it does nothing: Phantom Controls change only in Play Options.
 
 ## Controls
 
@@ -208,10 +207,21 @@ The layout follows the F-4E front cockpit (T.O. 1F-4E-1's main panel diagram), i
 
 ## Enhanced flight (arcade)
 
-Play Options' **Enhanced Flight** row (shell.cfg `[port] enhanced_flight`, off by default) swaps the Phantom's height hold
-for a forgiving free flight, in local games only. Two more rows go with it: **Flight Invert Pitch** (`flight_invert`, off)
-and **Flight Assists** (`flight_assists`, on). Settings version 14 added all three; an older file gets the defaults. The rows
-are in the front end's Play Options and in the mission menu's, and they apply from the next tick.
+Play Options' **Phantom Controls** row picks how a human flies the Phantom under the new flight model (shell.cfg `[port]
+flight_controls`):
+
+| Phantom Controls | `flight_controls` | Flight model | Input |
+|---|---|---|---|
+| **Standard** (default) | `standard` | the height hold (above) | throttle, steer, the climb keys; any device |
+| **Enhanced** | `enhanced` | the free flight (this section) | mouse aim, the keys or the pad's left stick for pitch and roll |
+| **Dual Stick** | `dualstick` | the free flight, with a rudder and the bank held | a standard game pad's two sticks, four axes ("Dual Stick" below); controller only |
+
+The row replaces Enhanced Flight's old on/off: a file without `flight_controls` takes Enhanced from `enhanced_flight = true`
+(settings version 14), and `enhanced_flight` is still written (on for Enhanced and Dual Stick) for older builds. More rows go
+with it: **Swap Flight Sticks** (`flight_swap_sticks`, off; Dual Stick only), **Flight Invert Pitch** (`flight_invert`, off) and
+**Flight Assists** (`flight_assists`, on). The rows are in the front end's Play Options and in the mission menu's (and its
+Flight Options), and they apply from the next tick. There is no in-flight switch: the horn key (a pad's L3 in the port's preset,
+easily clicked by accident) does nothing in a pilot-flown Phantom, which has no horn.
 
 **The model (in the air).** `PilotFlight.Free` keeps a full attitude: the nose and the roof (`HeliState.Nose`, `Roof`).
 So the plane can roll all the way round, fly inverted and loop.
@@ -260,8 +270,9 @@ Turning the option off in the air hands over to the height hold at the current h
 | Mouse | move | the aim reticle (a world direction; the plane chases it) |
 | Free look | hold C or the middle mouse button | the mouse turns the view; the aim waits; letting go snaps the view back |
 | E-brake | Z | maneuvers and flares, as before (with the pitch held: Immelmann / split-S) |
-| Flight mode | the horn key (G); on a pad the horn button (L3) held 1 s | Enhanced Flight on or off, saved with Play Options; a notice shows the mode for 2 s. A Phantom has no horn |
 | Fire | the fire binding (unchanged) | as before |
+
+The horn key does nothing in the Phantom (it has no horn); Phantom Controls change only in Play Options.
 
 C is the poetry key's: in enhanced flight it is the free look only. The car keys W/S/A/D (and the arrows) keep their
 bindings, so nothing changes for cars.
@@ -273,21 +284,77 @@ bindings, so nothing changes for cars.
 | Left stick | pitch and roll (stick up = nose down; Flight Invert Pitch: nose up) |
 | Triggers | throttle (the throttle row, as before) |
 | Right stick | the view (the camera rows, as before; Camera Return brings it back) |
-| Left stick click | wings level now (it does not sound the horn while flying this way) |
+| Left stick click | wings level now (the Phantom has no horn) |
 | E-brake (LB in the port's preset) + stick | maneuvers and flares, as before |
 
 The bumpers keep the preset's bindings (LB is the e-brake, RB fires), so there is no bumper quick-roll; full left stick is
 already 180°/s. A generic stick (no standard layout) flies on its bound rows: its steer row rolls, and the climb keys pitch.
 
 **HUD.** In the chase view and the cockpit, both looks: a circle where the mouse aim points (only while the mouse aims),
-a small cross where the nose points, and the flashing PULL UP.
+a small cross where the nose points, and the flashing PULL UP. The **control hint**: for 5 s after what flies
+the Phantom changes (first flown this way after a spawn, a Play Options change, the stick swap, the pad plugged or pulled) the
+mode and its layout show near the top, e.g. "DUAL STICK" over "LEFT STICK: THROTTLE / YAW  RIGHT STICK: PITCH / ROLL  RT: FIRE",
+"DUAL STICK (SWAPPED)" with the sticks the other way, or "DUAL STICK NEEDS A CONTROLLER" over Enhanced's layout when no pad
+flies it (`EnhancedFlightInput.HintLines`).
 
-**How it reaches the sim.** `EnhancedFlightInput.Apply` (game) writes `CarButtons.Flight`, `FlightAssist`, `FlightLevel`
-and `FlightAim`, and `CarInput.Pitch` / `Roll` / `AimYaw` / `AimPitch`, into the tick's input. `SimSession.PilotControls`
+**How it reaches the sim.** `EnhancedFlightInput.Apply` (game) writes `CarButtons.Flight`, `FlightAssist`, `FlightLevel`,
+`FlightAim` and Dual Stick's `FlightYaw`, and `CarInput.Pitch` / `Roll` / `AimYaw` / `AimPitch`, into the tick's input. `SimSession.PilotControls`
 copies them into `HeliState.Free`, `PitchIn`, `RollIn`, `AimYaw` and `AimPitch` every tick, as it does `Lift`. The aim goes
 as a world heading and pitch quantized to π/32768 rad, so the sim never reads the camera. The new `CarInput` fields ride on the
 wire (20 bytes, protocol 37, "Network games") and in saves ("Save state"). Enhanced Flight is part of the new flight model:
 with Flight Model on Original its rows have no effect.
+
+### Dual Stick (controller)
+
+Phantom Controls' third choice flies the free flight on a standard game pad's two sticks, four axes in RC Mode 2's layout
+(Star Wars: Squadrons' Aviator preset), for responsive arcade handling: small corrections and banked turns.
+
+| Input (default) | Swap Flight Sticks | Use |
+|---|---|---|
+| Left stick Y | Right stick Y | throttle: up more, down less, centred holds the setting (in the air a rate on the commanded airspeed, 20 m/s² at full stick; on the wheels thrust while held and the brakes, as the triggers were) |
+| Left stick X | Right stick X | rudder: yaw at up to 0.22 rad/s (~13°/s) for fine heading corrections; on the wheels the nosewheel |
+| Right stick Y | Left stick Y | pitch: pulled back nose up, pushed forward nose down (Flight Invert Pitch the other way); pulled from 60 m/s on the runway it rotates |
+| Right stick X | Left stick X | roll rate, up to 180°/s; let go, the roll stops that tick and the bank is held |
+| RT | RT | fire (the fire key; RB and A still fire as the preset has them) |
+| LB + a stick | LB + a stick | the e-brake maneuvers as before: the roll stick picks the barrel roll, the pitch the Immelmann or split-S, the throttle the loop or the speed brake |
+
+Swap Flight Sticks trades the two pairs whole: pitch and roll on the left stick, throttle and yaw on the right.
+
+**The model.** Enhanced's free flight (`PilotFlight.Free`) with `HeliState.Free`'s `FreeYaw` bit:
+- the analog steer is the rudder in the air: the nose turns about the roof (the path follows it, no sideslip);
+- no auto-level, even with the assists on: the bank stays where the roll left it (the ground pull-up still levels the wings);
+- a **turn assist**: the heading turns toward the roof's lean at 0.12 rad/s × sin(bank) on top of the wing's level turn, so a
+  bank alone starts a gentle turn (30° at 110 m/s: ~6°/s, the wing alone ~3°/s), with the path kept level;
+- the pitch and roll take every input past the pad's dead zone (Enhanced ignores under 5% of either), so a nudge counts;
+- pulling while banked adds the pull at once: 60° of bank at 110 m/s turns ~16°/s, pulling ~41°/s (130 m/s: ~15 and ~47°/s),
+  well past the rudder's 13°/s, so banking and pulling is the way to turn hard. Slow, the G limit leaves less to add (70 m/s:
+  ~22°/s banked, ~28°/s pulled).
+
+**The sticks** (`I76.Formats.Input.DualStickFlight.Map`). The pad's radial dead zones come first (Controller Options' Left and
+Right Dead Zone, `PadDeadZones`). Then the throttle has a zone of its own across the stick (25% of the travel) and the rudder
+one (12%), so a full rudder held a little off the horizontal leaves the power alone and a throttle push a little off the vertical
+leaves the nose alone; both have the squared response the game's other axes have. Pitch and roll are 30% linear and 70%
+squared: 10% of the stick is ~4% of the rate (~7°/s of roll), half ~33%, full the full rate. RT fires past 30%.
+
+**No double duty.** While Dual Stick flies, the first pad's sticks and triggers are claimed (`DualStickFlight.Claims`,
+`AxisControls.Update`): the camera rows (track_yaw_delta and track_pitch_delta, the preset's right stick) and the throttle and
+steer rows (the preset's triggers and left stick X) read nothing from them, so no flight input turns the view or works an old
+row. The keyboard's driving and climb keys are dropped from the flight's axes, there is no mouse aim (the mouse is the camera's,
+as in a car) and no stick-click wings level. The face buttons, bumpers and D-pad keep their bindings; the stick clicks keep
+theirs (L3 is the horn's, which does nothing in the Phantom; R3 the combat view).
+
+**Controller only.** Dual Stick needs a standard game pad first in the list; a flight stick, a wheel or no pad flies as Enhanced
+(and the control hint says so). The keyboard and mouse were weighed and left out: the layout's point is two self-centring
+proportional sticks, a rate held while deflected and a hold the moment they are let go. A mouse has no centre (a rate from its
+position needs a virtual stick that drifts and must be re-centred by hand, or a rate from its motion, which is twitchy and stops
+the instant the hand pauses), and keys are on or off, so neither gives the fine nudge or the held bank this mode is for. Enhanced's
+mouse aim, where the plane chases a direction, is the better keyboard-and-mouse scheme and stays the one for those players.
+
+**Online.** The wire carries the same fields with `CarButtons.FlightYaw` set; the server's input check (`InputQueue.Buttons`) must
+let it through, so a server without this change flies the client's Dual Stick inputs as Enhanced and every predicted tick misses
+(`GameplayTests.DualStickIsFlownPredictedAndFiresOnline`). No new sim state: the rudder rides in the steer and the bit in
+`HeliState.Free`, both saved already.
+
 
 ## Sound
 

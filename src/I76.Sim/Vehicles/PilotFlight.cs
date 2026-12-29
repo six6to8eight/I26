@@ -156,8 +156,14 @@ public static class PilotFlight
     public const float PlaneMaxSink = 6f, PlaneMaxTouchBank = 0.35f;
 
     // ---- the Phantom's Enhanced Flight (Play Options; docs/pilot-flight.md "Enhanced flight (arcade)") ----
-    /// <summary><see cref="HeliState.Free"/>'s bits: on, the assists, the wings levelled now, a mouse aim held.</summary>
-    public const byte FreeOn = 1, FreeAssist = 2, FreeLevel = 4, FreeAim = 8;
+    /// <summary><see cref="HeliState.Free"/>'s bits: on, the assists, the wings levelled now, a mouse aim held, Dual Stick's four axes.</summary>
+    public const byte FreeOn = 1, FreeAssist = 2, FreeLevel = 4, FreeAim = 8, FreeYaw = 16;
+    /// <summary>
+    /// Dual Stick (<see cref="FreeYaw"/>): the rudder's yaw rate at full stick (rad/s, ~13°/s: fine heading corrections, well under a
+    /// pull's ~30-40°/s at fighting speed, so banking and pulling stay the way to turn hard), and the bank's turn assist: a heading rate
+    /// (rad/s, at 90° of bank, by the sine of the bank) added to the wing's level turn, so a bank alone starts a gentle turn.
+    /// </summary>
+    public const float FreeYawRate = 0.22f, FreeBankTurn = 0.12f;
     /// <summary>
     /// The roll rate (rad/s, 180°/s); the pitch rate's G over the height hold's (n·g / v at nMax × this, a little extra for play);
     /// the slowest airspeed it can fall to (m/s, the floor is the stall); the aim's gains (1/s) and its small-error cone (rad).
@@ -375,7 +381,8 @@ public static class PilotFlight
                     // the pitch held picks as the climb keys do (pulled an Immelmann, pushed a split-S)
                     sbyte lift = h.Lift;
                     if (lift == 0 && MathF.Abs(h.PitchIn) > 0.3f) h.Lift = (sbyte)(h.PitchIn > 0 ? 1 : -1);
-                    StartManeuver(v, h, air0);
+                    // the steer picks the barrel roll; in Dual Stick, whose steer is the rudder, the roll held
+                    StartManeuver(v, h, air0, (h.Free & FreeYaw) != 0 ? h.RollIn : v.Steer);
                     h.Lift = lift;
                 }
                 if (h.Move is not (>= (byte)Maneuver.BarrelRoll and <= (byte)Maneuver.Loop)) { Free(v, h, ground, dt, p); return; }
@@ -389,7 +396,7 @@ public static class PilotFlight
             bool stalled = air < PlaneMinSpeed - 0.01f || h.Climb < -PlaneMaxDiveSin * air - 0.5f;
             if (h.MoveCool > 0) h.MoveCool = MathF.Max(0, h.MoveCool - dt);
             if (h.FlareT > 0) h.FlareT = MathF.Max(0, h.FlareT - dt);
-            if (h.Move == 0 && v.Handbrake != 0 && h.MoveCool <= 0 && !stalled) StartManeuver(v, h, air);
+            if (h.Move == 0 && v.Handbrake != 0 && h.MoveCool <= 0 && !stalled) StartManeuver(v, h, air, v.Steer);
             if (h.Move is >= (byte)Maneuver.BarrelRoll and <= (byte)Maneuver.Loop)
             {
                 // the aerobatics: flown along a path of their own (Fly's pitch and roll), at full afterburner
@@ -509,18 +516,19 @@ public static class PilotFlight
 
     /// <summary>
     /// The e-brake in the air picks a maneuver by what is held with it: Climb an Immelmann, Descend a split-S, a steer a
-    /// barrel roll that way, the throttle forward a loop, back the speed brake (held), nothing the flares.
+    /// barrel roll that way (<paramref name="steer"/>: the steer, or free flight's roll), the throttle forward a loop, back the speed
+    /// brake (held), nothing the flares.
     /// </summary>
-    private static void StartManeuver(Vehicle v, HeliState h, float air)
+    private static void StartManeuver(Vehicle v, HeliState h, float air, float steer)
     {
-        var m = h.Lift > 0 ? Maneuver.Immelmann : h.Lift < 0 ? Maneuver.SplitS : MathF.Abs(v.Steer) > 0.3f ? Maneuver.BarrelRoll
+        var m = h.Lift > 0 ? Maneuver.Immelmann : h.Lift < 0 ? Maneuver.SplitS : MathF.Abs(steer) > 0.3f ? Maneuver.BarrelRoll
             : v.Throttle > 0.3f ? Maneuver.Loop : v.Throttle < -0.3f ? Maneuver.SpeedBrake : Maneuver.Flares;
         h.Move = (byte)m;
         h.MoveT = 0;
         h.MoveRoll = 0;
         h.MovePitch = (float)DetMath.Asin(System.Math.Clamp(h.Climb / MathF.Max(air, 1f), -1f, 1f));
         h.MoveR = h.MovePitch;                          // the path it went in at (the loop and the roll come back to it)
-        h.MoveDir = m == Maneuver.BarrelRoll ? (v.Steer > 0 ? 1f : -1f) : 0;
+        h.MoveDir = m == Maneuver.BarrelRoll ? (steer > 0 ? 1f : -1f) : 0;
         if (m == Maneuver.Flares) h.FlareT = PlaneFlareBreak;
     }
 
@@ -530,6 +538,8 @@ public static class PilotFlight
     /// The pitch rate is G-limited, n·g / v at nMax × <see cref="FreeGBonus"/>. With no direct input a mouse aim is chased: banked
     /// toward and pulled, or within <see cref="FreeAimCone"/> nudged straight at. The assists: auto-level with nothing held, the
     /// ground pull-up (<see cref="HeliState.PullUp"/>). Below the floor the nose drops until the speed is back, assists or not; no spin.
+    /// Dual Stick (<see cref="FreeYaw"/>): the steer is a rudder (<see cref="FreeYawRate"/>), no auto-level (the bank held), a bank turns
+    /// the heading by <see cref="FreeBankTurn"/> besides the wing's level turn, and every pitch and roll input counts.
     /// </summary>
     private static void Free(Vehicle v, HeliState h, IGround ground, float dt, Vector3 p)
     {
@@ -571,10 +581,14 @@ public static class PilotFlight
         if (hasLevel) { up0 = Vector3.Normalize(up0); levelRoll = DetMath.Atan2(-Vector3.Dot(R, up0), Vector3.Dot(U, up0)); }
 
         float pitchIn = System.Math.Clamp(h.PitchIn + h.Lift, -1f, 1f), rollIn = h.RollIn;
+        // Dual Stick: the steer is the rudder (+ left, the steer's sign); the bank stays where the roll left it
+        bool dual = (h.Free & FreeYaw) != 0;
+        float yawIn = dual ? System.Math.Clamp(v.Steer, -1f, 1f) : 0;
         bool direct = MathF.Abs(pitchIn) > 0.05f || MathF.Abs(rollIn) > 0.05f;
         float q = 0, w = 0;
         bool aimOff = true;
-        if (direct)
+        // (Dual Stick's sticks come through the pad's own dead zones: every nudge counts, for fine corrections)
+        if (direct || dual)
         {
             q = pitchIn > 0 ? pitchIn * pullRate : pitchIn * pushRate;
             w = rollIn * FreeRollRate;
@@ -600,8 +614,8 @@ public static class PilotFlight
                 q = MathF.Min(pullRate, ang * FreeAimPitch) * MathF.Max(0, DetMath.Cos(roll));
             }
         }
-        // auto-level: nothing held, no aim to chase, not pointing near straight up or down
-        if (!direct && aimOff && assist && hasLevel && MathF.Abs(F.Y) < 0.94f)
+        // auto-level: nothing held, no aim to chase, not pointing near straight up or down (Dual Stick holds the bank instead)
+        if (!direct && aimOff && assist && !dual && hasLevel && MathF.Abs(F.Y) < 0.94f)
             w = System.Math.Clamp(levelRoll * FreeLevelGain, -FreeLevelRate, FreeLevelRate);
         if ((h.Free & FreeLevel) != 0 && MathF.Abs(rollIn) <= 0.05f && hasLevel)
             w = System.Math.Clamp(levelRoll * FreeSnapGain, -FreeRollRate, FreeRollRate);
@@ -644,11 +658,25 @@ public static class PilotFlight
             float hold = MathF.Abs(c) >= 0.35f ? 1f / c : c / (0.35f * 0.35f);
             q = System.Math.Clamp(q + bend * hold * System.Math.Clamp(1f - 3f * deficit, 0, 1), -(pushRate + bend), pullRate);
         }
+        // Dual Stick's rudder (the nose about the roof, + right) and turn assist (the heading toward the roof's lean, the sine of the
+        // bank; none near straight up or down, nor in the pull-up): their angles first, the vectors turned after
+        float level = MathF.Sqrt(F.X * F.X + F.Z * F.Z);
+        float yawAngle = -yawIn * FreeYawRate * dt;
+        float turnAngle = dual && level > 0.1f && !h.PullUp ? FreeBankTurn * (U.X * F.Z - U.Z * F.X) * dt : 0;
+        var (syaw, cyaw) = DetMath.SinCos(yawAngle);
+        var (sturn, cturn) = DetMath.SinCos(turnAngle);
         // the roll about the nose (+ left), then the pitch about the wing (+ nose up)
         var (sr, cr) = DetMath.SinCos(w * dt);
-        (U, R) = (U * cr - R * sr, R * cr + U * sr);
         var (sq, cq) = DetMath.SinCos(q * dt);
+        (U, R) = (U * cr - R * sr, R * cr + U * sr);
         (F, U) = (F * cq + U * sq, U * cq - F * sq);
+        if (dual)
+        {
+            (F, R) = (F * cyaw + R * syaw, R * cyaw - F * syaw);
+            // about the world's up: heading +turnAngle (z toward x), the climb kept
+            F = new Vector3(F.X * cturn + F.Z * sturn, F.Y, F.Z * cturn - F.X * sturn);
+            U = new Vector3(U.X * cturn + U.Z * sturn, U.Y, U.Z * cturn - U.X * sturn);
+        }
         if (hasLevel) F -= up0 * (bend * dt);
         // the stall: the nose falls toward the ground until the floor's speed is back (no spin)
         if (deficit > 0)

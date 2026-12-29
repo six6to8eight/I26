@@ -216,11 +216,6 @@ public partial class SimDriver : Node
         // the commands of input.map (Controls): each goes to the sim with the next tick
         if (Controls.Suspended && e is not InputEventJoypadButton) return;   // typing a chat line: the pad still plays
         if (e is not (InputEventKey { Pressed: true, Echo: false } or InputEventMouseButton { Pressed: true } or InputEventJoypadButton { Pressed: true }) || Player?.Sim is null) return;
-        // I26: in a Phantom the horn switches Enhanced Flight (a key or mouse button at once; the pad's L3 held a second, Sample)
-        if (Controls.Pressed(e, "HONK_HORN") && EnhancedFlightInput.NewPhantom(Player.Sim) && FlyCameraActive?.Invoke() != true)
-        {
-            if (e is InputEventJoypadButton) _padHorn = true; else EnhancedFlightInput.Toggle();
-        }
         if (FlyCameraActive?.Invoke() != true) LatchPress(e);
         if (FlyCameraActive?.Invoke() == true) return;   // WASDQE fly the debug camera; they are also the radar camera, targets...
         if (MouseCamera.WheelCycleWeapon && e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.WheelUp })
@@ -230,7 +225,7 @@ public partial class SimDriver : Node
         else if (Controls.Pressed(e, "weapon_link")) _commands.Push(CarCommands.WeaponLink);
         else if (Controls.Pressed(e, "toggle_lights")) _commands.Push(CarCommands.Lights);
         // (in Enhanced Flight C is the free look's: no poem from it)
-        else if (Controls.Pressed(e, "POETRY") && Remote is null && !(EnhancedFlightInput.Active && e is InputEventKey { PhysicalKeycode: Key.C })) _commands.Push(CarCommands.Poem);
+        else if (Controls.Pressed(e, "POETRY") && Remote is null && !(EnhancedFlightInput.MouseAims && e is InputEventKey { PhysicalKeycode: Key.C })) _commands.Push(CarCommands.Poem);
         else if (Controls.Pressed(e, "reverse_direction")) _commands.Push(CarCommands.Reverse);
         else if (Controls.Pressed(e, "shift_up")) _commands.Push(CarCommands.ShiftUp);
         else if (Controls.Pressed(e, "shift_down")) _commands.Push(CarCommands.ShiftDown);
@@ -266,8 +261,6 @@ public partial class SimDriver : Node
 
     /// <summary>Held keys pressed since the last tick sampled: at 20 Hz a tap can come and go between two ticks, and still counts for the next one.</summary>
     private CarButtons _latch;
-    /// <summary>The pad's horn went down in a Phantom and is still held (EnhancedFlightInput.PadHold).</summary>
-    private bool _padHorn;
 
     private void LatchPress(InputEvent e)
     {
@@ -392,9 +385,7 @@ public partial class SimDriver : Node
         if (Controls.Down("HONK_HORN")) b |= CarButtons.Horn;
         if (EnhancedFlightInput.NewPhantom(Player?.Sim))
         {
-            // a Phantom has no horn: the key is the flight mode's (the latch is cleared below with the rest)
-            if (!Controls.Down("HONK_HORN")) _padHorn = false;
-            EnhancedFlightInput.PadHold(_padHorn, Session.Rate.TickSeconds);
+            // a Phantom under the new flight model has no horn (the key does nothing in it; Phantom Controls change only in Play Options)
             b &= ~CarButtons.Horn;
             _latch &= ~CarButtons.Horn;
         }

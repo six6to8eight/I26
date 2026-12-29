@@ -217,6 +217,10 @@ public sealed class JoystickBank(IPadSource source)
     /// <summary>The device has no standard layout (it is a flight stick, a wheel...: its buttons and axes are the raw ones).</summary>
     public bool IsGeneric(int device) => device >= 0 && device < _generic.Length && _generic[device];
 
+    private PadRaw[] _raw = [];
+    /// <summary>The device as the last poll read it (dead zones applied, no response curve; centred without focus), or a centred pad.</summary>
+    public PadRaw Raw(int device) => device >= 0 && device < _raw.Length ? _raw[device] : default;
+
     /// <summary>The response of an axis at n (−1..+1): sign(n)·n²·65536, truncated, kept inside ±65536.</summary>
     public static int Response(float n)
     {
@@ -238,8 +242,11 @@ public sealed class JoystickBank(IPadSource source)
             _hat = new byte[pads.Count];
         }
         _generic = [.. pads.Select(p => p.Generic)];
+        // (kept in place: the poll runs every frame and must not allocate)
+        if (_raw.Length != pads.Count) _raw = new PadRaw[pads.Count];
         for (int i = 0; i < pads.Count; i++)
         {
+            _raw[i] = focused ? pads[i] : default;
             Array.Clear(_analog[i]);
             _buttons[i] = 0;
             _hat[i] = 0;
@@ -328,13 +335,22 @@ public sealed class AxisControls
     /// <summary>Whether the stick feeds this row.</summary>
     public bool Active(JoystickBank bank, bool steer) => _controls.Any(c => c.Row == (steer ? SteerRow : ThrottleRow) && bank.HasAnalog(c.Device, c.Channel));
 
-    /// <summary>One frame: each live control whose chord holds writes its sink (a plain row only if its value changed). <paramref name="down"/> says whether a non-stick term's input is held.</summary>
-    public void Update(JoystickBank bank, Func<InputTerm, bool> down)
+    /// <summary>
+    /// One frame: each live control whose chord holds writes its sink (a plain row only if its value changed). <paramref name="down"/> says
+    /// whether a non-stick term's input is held. A channel <paramref name="claimed"/> says is taken (I26 Dual Stick's sticks) feeds no row:
+    /// a plain row it fed reads centred, and takes the stick's position again once the claim ends.
+    /// </summary>
+    public void Update(JoystickBank bank, Func<InputTerm, bool> down, Func<int, string, bool>? claimed = null)
     {
         _pos[YawRow] = _pos[PitchRow] = 0;
         foreach (var c in _controls)
         {
             if (!bank.HasAnalog(c.Device, c.Channel)) continue;          // a dead device or channel: the block is not there
+            if (claimed?.Invoke(c.Device, c.Channel) == true)
+            {
+                if (Drives(c)) { _pos[c.Row] = 0; c.Last = int.MinValue; }
+                continue;
+            }
             if (!InputChord.Holds(c.Chord, bank, down)) continue;
             int v = c.Direction * bank.Analog(c.Device, c.Channel);
             bool delta = !Drives(c);

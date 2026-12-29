@@ -43,7 +43,7 @@ public sealed class InputQueue
 
     /// <summary>The original's sixteen buttons and the new flight model's (docs/pilot-flight.md "Network games").</summary>
     public const CarButtons Buttons = (CarButtons)0xffff | CarButtons.Climb | CarButtons.Descend
-        | CarButtons.Flight | CarButtons.FlightAssist | CarButtons.FlightLevel | CarButtons.FlightAim;
+        | CarButtons.Flight | CarButtons.FlightAssist | CarButtons.FlightLevel | CarButtons.FlightAim | CarButtons.FlightYaw;
     public const CarCommands Commands = CarCommands.Reverse | CarCommands.Lights | CarCommands.WeaponCycle | CarCommands.WeaponCyclePrev | CarCommands.WeaponLink
         | CarCommands.TargetNearest | CarCommands.TargetNext | CarCommands.TargetFrontal | CarCommands.TargetReset
         | CarCommands.ShiftUp | CarCommands.ShiftDown | CarCommands.StartEngine | CarCommands.Special1 | CarCommands.Special2 | CarCommands.Special3
