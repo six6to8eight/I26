@@ -27,6 +27,8 @@ using I76.Server;
 //       [--crosshair]             the chase crosshair (an aiming aid the original does not have) may show for players who have it on (off by default).
 //       [--no-ignition-off]       the engine stays on: the ignition key (S) starts an engine but never switches one off in this game (off by default).
 //       [--turrets-1997]          the turrets turn as the 1997 CD build's (1.5 rad/s, a helicopter's 6.0) rather than the 1998 build's 1.7 (6.8), the default.
+//       [--new-flight-model]      A player's Phantom flies the new flight model (docs/pilot-flight.md). Off by default: every aircraft
+//                                 flies the original's flight model.
 //       [--no-smooth-terrain]     Smooth Terrain off: the cars drive and collide on the original's heightfield, and every client draws the classic terrain over it.
 //                                 On by default: the cars on the modern look's smoothed ground, which every client draws (--smooth-terrain, still taken, says so).
 //       [--hidden]                Hidden Weapons & Cars: the complete hidden models and weapons may play (off: a car with any is refused).
@@ -101,7 +103,7 @@ string? Arg(string name) => a.IndexOf(name) is >= 0 and var i && i + 1 < a.Count
 int IntArg(string name, int d) => Arg(name) is { } s ? int.Parse(s, CultureInfo.InvariantCulture) : d;
 if (a.Contains("--help") || a.Contains("-h"))
 {
-    Console.WriteLine("i26-server [--install DIR] [--game i76|nitro] [--coop MISSION] [--arena m05] [--port 7676] [--max 32] [--autostart] [--start-when N] [--ai N] [--teams] [--max-score S] [--time-limit SECONDS] [--name NAME] [--kind combat|race|ctf] [--goal laps|captures|points|kills] [--goal-value N|unlimited] [--ctf-teams 2-4] [--rate 20|24|25|28|30|40|60] [--upload MBIT] [--seed N] [--password WORD] [--restrict a,b,c] [--hidden] [--hohoho (ho ho?)] [--bot-car N=MODEL[:VARIANT]]... [--bot-cars-file PATH] [--invite-only] [--rotate a,b,c] [--map-minutes N] [--max-extend 30] [--no-votes] [--once] [--round-pause 15] [--campaign] [--loop] [--anet HOST[:PORT]]... [--share-maps|--no-share-maps] [--no-car-reset] [--no-cb] [--crosshair] [--coop-damage F] [--coop-scale N] [--coop-rolling-start] [--no-ignition-off] [--turrets-1997] [--smooth-terrain|--no-smooth-terrain] [--map-max-mb 16] [--map-rate 256] [--control-status|--control-status-on-request|--no-control-status] [--observe-incremental] [--observe-scenery-changes] [--no-vehicle-telemetry] [--spectator-feed] [--spectator-readers 4] [--spectator-rate 256]");
+    Console.WriteLine("i26-server [--install DIR] [--game i76|nitro] [--coop MISSION] [--arena m05] [--port 7676] [--max 32] [--autostart] [--start-when N] [--ai N] [--teams] [--max-score S] [--time-limit SECONDS] [--name NAME] [--kind combat|race|ctf] [--goal laps|captures|points|kills] [--goal-value N|unlimited] [--ctf-teams 2-4] [--rate 20|24|25|28|30|40|60] [--upload MBIT] [--seed N] [--password WORD] [--restrict a,b,c] [--hidden] [--hohoho (ho ho?)] [--bot-car N=MODEL[:VARIANT]]... [--bot-cars-file PATH] [--invite-only] [--rotate a,b,c] [--map-minutes N] [--max-extend 30] [--no-votes] [--once] [--round-pause 15] [--campaign] [--loop] [--anet HOST[:PORT]]... [--share-maps|--no-share-maps] [--no-car-reset] [--no-cb] [--crosshair] [--coop-damage F] [--coop-scale N] [--coop-rolling-start] [--no-ignition-off] [--turrets-1997] [--smooth-terrain|--no-smooth-terrain] [--new-flight-model] [--map-max-mb 16] [--map-rate 256] [--control-status|--control-status-on-request|--no-control-status] [--observe-incremental] [--observe-scenery-changes] [--no-vehicle-telemetry] [--spectator-feed] [--spectator-readers 4] [--spectator-rate 256]");
     return 0;
 }
 if (new[] { "--control-status", "--control-status-on-request", "--no-control-status" }.Count(a.Contains) > 1)
@@ -220,6 +222,8 @@ var o = new ServerOptions
     Turrets1997 = a.Contains("--turrets-1997"),
     // on unless --no-smooth-terrain (the later of it and --smooth-terrain)
     SmoothTerrain = I76.ServerTool.ServerSwitches.SmoothTerrain(a),
+    // the original flight model unless --new-flight-model (docs/pilot-flight.md)
+    FlightModel = a.Contains("--new-flight-model"),
     InviteOnly = a.Contains("--invite-only"),
     Rate = I76.Sim.Session.SimRate.FromLabel(IntArg("--rate", I76.Sim.Session.SimRate.Default.Label)),
     ShareMaps = !a.Contains("--no-share-maps"),
@@ -260,6 +264,7 @@ if (server.GroundNote is { } groundNote) Log(groundNote);
 Log(o.SpectatorFeed
     ? $"spectator feed on UDP {server.Port}: anyone who can reach the port can read the game, the roster (addresses cut to their prefix) and the CB; up to {o.SpectatorReaders} readers ({o.SpectatorBytesPerSecond / 1024} KiB/s each)"
     : "spectator feed off (--spectator-feed turns it on)");
+Log(o.FlightModel ? "New flight model: a player's Phantom flies it (--new-flight-model)" : "Original flight model for every aircraft (--new-flight-model turns the new one on)");
 Log(o.SmoothTerrain ? "Smooth Terrain on: the cars drive on the smoothed ground (--no-smooth-terrain turns it off)" : "Smooth Terrain off: the cars drive on the original's heightfield");
 var anet = new List<(string, int)>();
 for (int i = 0; i < a.Count - 1; i++)

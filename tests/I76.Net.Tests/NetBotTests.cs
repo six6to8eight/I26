@@ -585,4 +585,53 @@ public class NetBotTests(ITestOutputHelper output)
         output.WriteLine($"{arena}: {stale} ticks with an old nav path, {restored} restored");
         if (nitro) Assert.True(stale > 0, "the case was reached");
     }
+
+    // ---- the Phantom (experimental pilot flight) ----
+
+    /// <summary>
+    /// A bot in the Phantom under the new flight model starts its engine, finds a run, takes off and stays up (BotPilot,
+    /// docs/pilot-flight.md "Bots in the Phantom"): over geomap's plain, and on altitude.cbt past the 409 m wall it would fly into
+    /// (a structure, not in the ground's heights). N01's spawn is a plateau with no run long enough: it taxis to the end of the
+    /// longest way, stops short of the edge and waits for the stuck bot's give-up to move it on, never rolling off a ledge. Before,
+    /// the AI never pulled the nose up and the jet rolled about on its wheels.
+    /// </summary>
+    [Theory]
+    [InlineData("geomap.cbt", true)]
+    [InlineData("altitude.cbt", true)]
+    [InlineData("N01.CBT", false)]
+    public void ABotTakesThePhantomUpAndStaysThere(string arena, bool takesOff)
+    {
+        if (Nitro is not { } install) return;   // the Phantom is the Nitro Pack's
+        var host = new MeleeHost(new ServerOptions
+        {
+            Install = install, Arena = arena, Seed = 3, AllowHidden = true, FlightModel = true, Bots = 1, MaxPlayers = 4, BotChoices = ["vuphant1.vcf"],
+        });
+        var jet = host.Game.Players.First(p => p.IsBot && p.Car.EngineNumber == 41);
+        double upAt = -1, airborne = 0;
+        float highest = 0;
+        int landings = 0;
+        bool wasUp = false;
+        Play(host, takesOff ? 120 : 60, () =>
+        {
+            var v = jet.Car;
+            // (a respawn lifts it at a standstill for a tick: flying is at speed)
+            bool up = (v.Flags & (HeliStep.Landed | VehicleFlags.Dead)) == 0 && !jet.Destroyed && v.Speed > 20;
+            if (up)
+            {
+                if (upAt < 0) upAt = host.Session.World.Time;
+                airborne += host.Session.TickSeconds;
+                highest = MathF.Max(highest, (float)v.Pos.Y - host.Session.World.Ground.Query(v.Pos.X, v.Pos.Y, v.Pos.Z).Height);
+            }
+            if (wasUp && (v.Flags & HeliStep.Landed) != 0 && (v.Flags & VehicleFlags.Dead) == 0) landings++;
+            wasUp = up;
+            return false;
+        });
+        output.WriteLine($"{arena}: airborne at {upAt:0.0} s, {airborne:0} s in the air, up to {highest:0} m, {landings} landings, {jet.Deaths} deaths");
+        Assert.Equal(0, jet.Deaths);
+        Assert.Equal(0, landings);
+        if (!takesOff) return;
+        Assert.InRange(upAt, 0, 40);
+        Assert.True(airborne > 70, $"only {airborne} s in the air");
+        Assert.True(highest > 60f, $"only {highest} m up");
+    }
 }

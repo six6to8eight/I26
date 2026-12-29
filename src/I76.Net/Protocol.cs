@@ -14,7 +14,7 @@ namespace I76.Net;
 public static class Protocol
 {
     /// <summary>Bumped whenever a message's layout changes; a client of another version is turned away.</summary>
-    public const ushort Version = 36;
+    public const ushort Version = 37;   // 37: the new flight model (JoinAccept.FlightModel, 20-byte CarInput, the Phantom's state in OwnMotion, RoundState.AirDrop)
     /// <summary>The first thing in a join request, so that stray packets are refused before they are read.</summary>
     public const string Magic = "I76N";
     public const int DefaultPort = 7676;
@@ -378,7 +378,12 @@ public sealed record JoinAccept(byte Slot, int CarSerial, string Arena, uint Ser
         if (GroundHash is { } g) w.Bytes(g);
         // protocol 36: the Christmas extras are out in this game (the host's word), for the client's own lists while it is in it
         w.Bool(Christmas);
+        // protocol 37: the new flight model (the host's Flight Model), for the client's prediction
+        w.Bool(FlightModel);
     }
+
+    /// <summary>The host's Flight Model: a human's Phantom flies the new flight model (protocol 37; GAME OPTIONS' NEW FLIGHT MODEL, i26-server's --new-flight-model). Unset, the original's.</summary>
+    public bool FlightModel { get; init; }
 
     /// <summary>
     /// The fingerprint of the ground the host's cars drive on with Smooth Terrain (protocol 34, <see cref="I76.Formats.Assembly.GroundHash"/>):
@@ -447,7 +452,8 @@ public sealed record JoinAccept(byte Slot, int CarSerial, string Arena, uint Ser
         if (groundLength is not (0 or 32)) throw new WireException($"ground hash of {groundLength} bytes");
         byte[]? ground = groundLength == 0 ? null : r.Bytes(32).ToArray();
         bool christmas = r.Bool();
-        return new JoinAccept(slot, car, arena, tick, def, team, max, limit, respawn, cars, dead, kind, goal, value, teams, hz, mapSize, mapCrc, terSize, terCrc, mapHash) { Coop = coop, Cb = cb, Crosshair = crosshair, IgnitionStaysOn = ignition, Turrets1997 = turrets1997, SmoothTerrain = smooth, GroundHash = ground, Christmas = christmas };
+        bool flightModel = r.Bool();
+        return new JoinAccept(slot, car, arena, tick, def, team, max, limit, respawn, cars, dead, kind, goal, value, teams, hz, mapSize, mapCrc, terSize, terCrc, mapHash) { Coop = coop, Cb = cb, Crosshair = crosshair, IgnitionStaysOn = ignition, Turrets1997 = turrets1997, SmoothTerrain = smooth, GroundHash = ground, Christmas = christmas, FlightModel = flightModel };
     }
 
     /// <summary>The server's simulation rate, which every client runs at.</summary>

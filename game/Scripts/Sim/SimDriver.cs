@@ -216,6 +216,11 @@ public partial class SimDriver : Node
         // the commands of input.map (Controls): each goes to the sim with the next tick
         if (Controls.Suspended && e is not InputEventJoypadButton) return;   // typing a chat line: the pad still plays
         if (e is not (InputEventKey { Pressed: true, Echo: false } or InputEventMouseButton { Pressed: true } or InputEventJoypadButton { Pressed: true }) || Player?.Sim is null) return;
+        // I26: in a Phantom the horn switches Enhanced Flight (a key or mouse button at once; the pad's L3 held a second, Sample)
+        if (Controls.Pressed(e, "HONK_HORN") && EnhancedFlightInput.NewPhantom(Player.Sim) && FlyCameraActive?.Invoke() != true)
+        {
+            if (e is InputEventJoypadButton) _padHorn = true; else EnhancedFlightInput.Toggle();
+        }
         if (FlyCameraActive?.Invoke() != true) LatchPress(e);
         if (FlyCameraActive?.Invoke() == true) return;   // WASDQE fly the debug camera; they are also the radar camera, targets...
         if (MouseCamera.WheelCycleWeapon && e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.WheelUp })
@@ -224,7 +229,8 @@ public partial class SimDriver : Node
             _commands.Push(CarCommands.WeaponCycle);   // cammo.wav is the sim's, when the selection changes
         else if (Controls.Pressed(e, "weapon_link")) _commands.Push(CarCommands.WeaponLink);
         else if (Controls.Pressed(e, "toggle_lights")) _commands.Push(CarCommands.Lights);
-        else if (Controls.Pressed(e, "POETRY") && Remote is null) _commands.Push(CarCommands.Poem);
+        // (in Enhanced Flight C is the free look's: no poem from it)
+        else if (Controls.Pressed(e, "POETRY") && Remote is null && !(EnhancedFlightInput.Active && e is InputEventKey { PhysicalKeycode: Key.C })) _commands.Push(CarCommands.Poem);
         else if (Controls.Pressed(e, "reverse_direction")) _commands.Push(CarCommands.Reverse);
         else if (Controls.Pressed(e, "shift_up")) _commands.Push(CarCommands.ShiftUp);
         else if (Controls.Pressed(e, "shift_down")) _commands.Push(CarCommands.ShiftDown);
@@ -260,6 +266,8 @@ public partial class SimDriver : Node
 
     /// <summary>Held keys pressed since the last tick sampled: at 20 Hz a tap can come and go between two ticks, and still counts for the next one.</summary>
     private CarButtons _latch;
+    /// <summary>The pad's horn went down in a Phantom and is still held (EnhancedFlightInput.PadHold).</summary>
+    private bool _padHorn;
 
     private void LatchPress(InputEvent e)
     {
@@ -376,10 +384,20 @@ public partial class SimDriver : Node
         if (Controls.Down("steer_left") || HeldSteer() > 0) b |= CarButtons.SteerLeft;
         if (Controls.Down("steer_right") || HeldSteer() < 0) b |= CarButtons.SteerRight;   // I76_HOLD_STEER: for captures
         if (Controls.Down("e_brake")) b |= CarButtons.EBrake;
+        EnhancedFlightInput.FlightModel = Session.World.PilotFlight;
+        b |= PilotLift();
         if (HoldFire || Controls.Down("weapon_fire")) b |= CarButtons.Fire;
         for (int i = 0; i < 5; i++)
             if (Controls.Down(HardpointKeys[i]) || _holdHardpoint == i + 1) b |= (CarButtons)((uint)CarButtons.Hardpoint1 << i);
         if (Controls.Down("HONK_HORN")) b |= CarButtons.Horn;
+        if (EnhancedFlightInput.NewPhantom(Player?.Sim))
+        {
+            // a Phantom has no horn: the key is the flight mode's (the latch is cleared below with the rest)
+            if (!Controls.Down("HONK_HORN")) _padHorn = false;
+            EnhancedFlightInput.PadHold(_padHorn, Session.Rate.TickSeconds);
+            b &= ~CarButtons.Horn;
+            _latch &= ~CarButtons.Horn;
+        }
         if (InCockpit?.Invoke() == true)
         {
             b |= CarButtons.Cockpit;
@@ -407,6 +425,8 @@ public partial class SimDriver : Node
             _arSwapped = !_arNeutral && (input.Has(CarButtons.Analog) ? raw.Throttle != input.Throttle : (raw.Buttons & pedals) != (input.Buttons & pedals));
         }
         else _arSwapped = _arNeutral = false;
+        // I26 Enhanced Flight (Play Options): the Phantom's pitch, roll and mouse aim, with the new flight model
+        EnhancedFlightInput.Apply(ref input, Player?.Sim);
         _rawInput = input;
         // Keyboard Steering Assist: the keys as the pad's input (after Auto Reverse, which reads and swaps the keys)
         // (it reads the own car's motion as this machine has it: the sim's car, or a network game's predicted one)
@@ -418,6 +438,15 @@ public partial class SimDriver : Node
         return input;   // while a chat line is typed Controls reads the pad alone
     }
 
+    /// <summary>I26: the new flight model's climb and descend in a Phantom, Shift Up / Shift Down held (docs/pilot-flight.md); a car's shifts stay presses.</summary>
+    private CarButtons PilotLift()
+    {
+        if (!EnhancedFlightInput.NewPhantom(Player?.Sim)) return CarButtons.None;
+        var b = CarButtons.None;
+        if (Controls.Down("shift_up")) b |= CarButtons.Climb;
+        if (Controls.Down("shift_down")) b |= CarButtons.Descend;
+        return b;
+    }
     /// <summary>Play Options' port-only Auto Reverse (ShellSettings.AutoReverse).</summary>
     public bool AutoReverse;
     private I76.Sim.Session.AutoReverse? _autoReverse;

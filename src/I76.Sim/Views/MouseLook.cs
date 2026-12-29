@@ -83,6 +83,11 @@ public sealed class MouseCockpitOffset
     public static float MaxDownAt(float yaw) =>
         MathF.Min(MaxDown, (CockpitReach.MaxPitch(yaw * 180f / MathF.PI) - FreeLook.Rest) * MathF.PI / 180f);
 
+    /// <summary>I26: a jet's canopy (the Phantom): the head looks up over itself (the ground, inverted) and further down; <see cref="FreeLook.JetMaxUp"/>.</summary>
+    public bool Jet { get; set; }
+    private float Up => Jet ? FreeLook.JetMaxUp * MathF.PI / 180f : MaxUp;
+    private float DownAt(float yaw) => Jet ? FreeLook.JetMaxDown * MathF.PI / 180f : MaxDownAt(yaw);
+
     public void Reset()
     {
         Yaw = Pitch = 0f;
@@ -96,7 +101,7 @@ public sealed class MouseCockpitOffset
         if (orbitYaw != 0f || orbitPitch != 0f)
         {
             Yaw = System.Math.Clamp(Yaw - orbitYaw, -MaxYaw, MaxYaw);
-            Pitch = System.Math.Clamp(Pitch + orbitPitch, -MaxUp, MathF.Max(-MaxUp, MaxDownAt(Yaw)));
+            Pitch = System.Math.Clamp(Pitch + orbitPitch, -Up, MathF.Max(-Up, DownAt(Yaw)));
             Idle = 0f;
             return;
         }
@@ -108,6 +113,6 @@ public sealed class MouseCockpitOffset
         Pitch *= k;
         if (MathF.Abs(Yaw) < 1e-4f) Yaw = 0f;
         if (MathF.Abs(Pitch) < 1e-4f) Pitch = 0f;
-        Pitch = MathF.Min(Pitch, MathF.Max(-MaxUp, MaxDownAt(Yaw)));   // easing back round may pass a heading that allows less
+        Pitch = MathF.Min(Pitch, MathF.Max(-Up, DownAt(Yaw)));   // easing back round may pass a heading that allows less
     }
 }

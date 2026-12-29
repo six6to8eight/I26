@@ -41,7 +41,9 @@ public sealed class InputQueue
     /// <summary>What the last <see cref="Next"/> left: the inputs still waiting, or −1 when it found none (the snapshot's slack, protocol 13).</summary>
     public sbyte Slack { get; private set; }
 
-    public const CarButtons Buttons = (CarButtons)0xffff;
+    /// <summary>The original's sixteen buttons and the new flight model's (docs/pilot-flight.md "Network games").</summary>
+    public const CarButtons Buttons = (CarButtons)0xffff | CarButtons.Climb | CarButtons.Descend
+        | CarButtons.Flight | CarButtons.FlightAssist | CarButtons.FlightLevel | CarButtons.FlightAim;
     public const CarCommands Commands = CarCommands.Reverse | CarCommands.Lights | CarCommands.WeaponCycle | CarCommands.WeaponCyclePrev | CarCommands.WeaponLink
         | CarCommands.TargetNearest | CarCommands.TargetNext | CarCommands.TargetFrontal | CarCommands.TargetReset
         | CarCommands.ShiftUp | CarCommands.ShiftDown | CarCommands.StartEngine | CarCommands.Special1 | CarCommands.Special2 | CarCommands.Special3
@@ -127,6 +129,9 @@ public sealed class InputQueue
         if (o.Steer == short.MinValue) o.Steer = -short.MaxValue;
         if (o.Throttle == short.MinValue) o.Throttle = -short.MaxValue;
         if (!o.Has(CarButtons.Analog)) { o.Steer = 0; o.Throttle = 0; }
+        if (o.Pitch == short.MinValue) o.Pitch = -short.MaxValue;
+        if (o.Roll == short.MinValue) o.Roll = -short.MaxValue;
+        if (!o.Has(CarButtons.Flight)) { o.Pitch = o.Roll = o.AimYaw = o.AimPitch = 0; }
         if (o != i) Corrected++;
         return o;
     }

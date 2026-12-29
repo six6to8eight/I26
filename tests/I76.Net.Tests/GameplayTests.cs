@@ -199,6 +199,58 @@ public class GameplayTests(Xunit.Abstractions.ITestOutputHelper output)
     }
 
     /// <summary>
+    /// The new flight model online (docs/pilot-flight.md "Network games"): the Phantom, flown with the climb keys, Enhanced Flight's
+    /// axes and mouse aim, and its e-brake maneuver, is the server's car at every acked tick with the snapshots 6 ticks late; the
+    /// server flew the new model (the inputs reached it) and its join accept told the client so.
+    /// </summary>
+    [Fact]
+    public void APhantomFliesTheHostsFlightModelOnline()
+    {
+        const string car = "vuphant1.vcf", arena = "N35.RAC";
+        if (Nitro is not { } install) return;
+        var host = new MeleeHost(new ServerOptions { Install = install, Arena = arena, Seed = 7, AllowHidden = true, FlightModel = true });
+        Assert.True(host.Setup.World.PilotFlight);
+        var seat = host.Join("a", car, 0);
+        var accept = host.AcceptFor(seat);
+        Assert.True(accept.FlightModel);
+        var mirror = new ClientWorld(NitroMirror(arena, install), accept);
+        Assert.True(mirror.Session.World.PilotFlight);
+        var client = new MeleeClient();
+        var predictor = new OwnCarPredictor(mirror, client);
+        var late = new Queue<Snapshot>();
+        bool sawLift = false, sawFree = false;
+        for (uint t = 1; t <= 600; t++)
+        {
+            // it spawns with its engine running: a straight take-off roll (a turn on the wheels at speed met the arena's scenery),
+            // the climb keys and Enhanced Flight's axes and aim on the way, then steering and a maneuver
+            var input = new CarInput { Buttons = CarButtons.ThrottleUp | (t > 420 && t % 90 < 30 ? CarButtons.SteerLeft : 0) | (t is > 10 and < 60 ? CarButtons.Climb : 0) | (t is > 500 and < 530 ? CarButtons.Descend : 0) };
+            if (t is > 60 and < 400)
+            {
+                input.Buttons |= CarButtons.Flight | CarButtons.FlightAssist | (t > 300 ? CarButtons.FlightAim : 0);
+                (input.Pitch, input.Roll) = ((short)(Math.Sin(t * 0.05) * 20000), (short)(Math.Cos(t * 0.03) * 15000));
+                (input.AimYaw, input.AimPitch) = (CarInput.AimUnits(t * 0.01f), CarInput.AimUnits(0.1f));
+            }
+            if (t is 450 or 451 or 452) input.Buttons |= CarButtons.EBrake;
+            seat.Inputs.Add(new InputMessage(t, [input]));
+            host.Step();
+            host.TakeEvents();
+            var h = seat.Player.Car.Heli!;
+            sawLift |= h.Lift != 0;
+            sawFree |= h.Free != 0;
+            predictor.Step(t, input);
+            late.Enqueue(PredictionTests.Through(host, seat));
+            while (late.Count > 6) { client.Inject(late.Dequeue()); predictor.Reconcile(); }
+        }
+        var real = seat.Player.Car;
+        output.WriteLine($"{car}: {predictor.Compared} compared, {predictor.Inexact} not exact, max {predictor.MaxError:0.000} m; speed {real.Speed:0.0}, flags {real.Flags}");
+        Assert.True(real.Heli!.HasYaw, "the server did not fly the new flight model");
+        Assert.True(sawLift, "the climb keys did not reach the server");
+        Assert.True(sawFree, "Enhanced Flight's input did not reach the server");
+        Assert.True(predictor.Compared > 580);
+        Assert.Equal(0, predictor.Inexact);
+    }
+
+    /// <summary>
     /// A network car has its driver's .45s (the arms its cockpit model has, as the game fits them offline), and they fire
     /// the original's way: only with the cockpit view and the arm raised to its window, the fire key then working that
     /// arm's gun and not the hardpoints.
@@ -238,23 +290,37 @@ public class GameplayTests(Xunit.Abstractions.ITestOutputHelper output)
         Assert.Equal(0, shots);
     }
 
+    private static I76.Sim.Missions.MissionSetup NitroMirror(string arena, string nitro)
+    {
+        var install = new I76.Formats.Vfs.GameInstall(nitro);
+        var vfs = new I76.Formats.Vfs.AssetVfs(install);
+        var asm = new I76.Formats.Assembly.ModelAssembler(vfs);
+        var w = new I76.Formats.Assembly.MissionWorld(vfs, asm, install.FindMission(arena)!);
+        return I76.Sim.Missions.MissionSetup.Build(vfs, w, asm, melee: [], meleeRules: new I76.Sim.Missions.MeleeRules { Network = true });
+    }
+
     private static string? Nitro =>
         Environment.GetEnvironmentVariable("I76_NITRO_INSTALL") is { Length: > 0 } e && Directory.Exists(e) ? e : null;
 
     /// <summary>
     /// A hidden helicopter, the balloon, the UFO and the Phantom fly in a network melee: they take off, hold their height
-    /// above the ground and move (before, they were stepped as cars and spun).
+    /// above the ground and move (before, they were stepped as cars and spun). With the host's Flight Model on Original every
+    /// one flies the original's model; on New only the Phantom's changes (<see cref="APhantomFliesTheHostsFlightModelOnline"/>),
+    /// so the others fly the same either way.
     /// </summary>
     [Theory]
-    [InlineData("vuchuey1.vcf", false)]
-    [InlineData("vugcobr1.vcf", false)]
-    [InlineData("vubalon1.vcf", true)]
-    [InlineData("vxufo1.vcf", true)]
-    [InlineData("vuphant1.vcf", true)]
-    public void AHiddenHelicopterFliesOnline(string car, bool nitro)
+    [InlineData("vuchuey1.vcf", false, false)]
+    [InlineData("vugcobr1.vcf", false, false)]
+    [InlineData("vubalon1.vcf", true, false)]
+    [InlineData("vxufo1.vcf", true, false)]
+    [InlineData("vuphant1.vcf", true, false)]
+    [InlineData("vuchuey1.vcf", false, true)]
+    [InlineData("vubalon1.vcf", true, true)]
+    [InlineData("vxufo1.vcf", true, true)]
+    public void AHiddenHelicopterFliesOnline(string car, bool nitro, bool flightModel)
     {
         if ((nitro ? Nitro : HostTests.InstallDir) is not { } install) return;
-        var host = new MeleeHost(new ServerOptions { Install = install, Arena = nitro ? "N35.RAC" : "m01", Seed = 7, AllowHidden = true });
+        var host = new MeleeHost(new ServerOptions { Install = install, Arena = nitro ? "N35.RAC" : "m01", Seed = 7, AllowHidden = true, FlightModel = flightModel });
         var seat = host.Join("a", car, 0);
         var v = seat.Player.Car;
         Assert.Equal(car, seat.Player.CarFile);
@@ -266,6 +332,7 @@ public class GameplayTests(Xunit.Abstractions.ITestOutputHelper output)
         Assert.True((v.Flags & VehicleFlags.Dead) == 0);
         Assert.InRange(over, 5, 80);
         Assert.True(v.Speed > 3);
+        Assert.False(v.Heli!.HasYaw);   // the new model's state never set
     }
 
     /// <summary>

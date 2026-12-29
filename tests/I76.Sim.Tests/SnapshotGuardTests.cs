@@ -278,6 +278,9 @@ public class SnapshotGuardTests(ITestOutputHelper output)
                 bl.Live[0] = bl.Live[1] = bl.Live[2] = true;
                 bl.At[1] = new Vector3(3, 0, 4); bl.Due[2] = 1.5f;
                 setup.Combat.Clusters.Add(bl);
+                // a Phantom's carpet stick part released (I26: Combat.Carpet), and one of its bombs falling
+                setup.Combat.Sticks.Add(new Weapons.Combat.Stick { Plane = shooter, Weapon = w, Next = 3, Clock = 0.4f, Gap = 0.08f });
+                setup.Combat.Rounds.Add(new Weapons.Round { Kind = Weapons.Combat.CraterKind, Shooter = shooter, Def = w.Def, Ord = ord, Pos = new Vector3(1, 50, 2), Vel = new Vector3(0, -40, 120), Launched = true, Life = 9, Count = 1, Damage = 900, AirDrop = Weapons.Combat.AirCrater });
             }
             // a car burning with napalm (the Unhappiness Delivery System's)
             if (s.World.Vehicles.FirstOrDefault(v => v != car && !v.Wreck) is { } burning)

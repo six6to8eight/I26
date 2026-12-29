@@ -65,6 +65,7 @@ public partial class CarNode : Node3D
         _engine?.Stop();
         _engine?.QueueFree();
         _engine = null;
+        StopWhine();   // I26: the Phantom's turbine with it
     }
 
     /// <summary>
@@ -153,6 +154,11 @@ public partial class CarNode : Node3D
     /// <summary>Whether the car has a cockpit model; one without (the Armadillo) is driven from the chase view.</summary>
     public bool HasInterior { get; private set; }
     public MeshInstance3D? CockpitMesh => _cockpit;
+    /// <summary>I26: the in-car view still draws the body (an aircraft's nose and wings past its canopy), all but a sphere of <see cref="EyeHole"/> about the eye.</summary>
+    public bool BodyInCockpit { get => _bodyInCockpit; set { _bodyInCockpit = value; Apply(); } }
+    private bool _bodyInCockpit;
+    /// <summary>The radius (m) about the eye in which the body is not drawn while <see cref="BodyInCockpit"/>.</summary>
+    public float EyeHole { get; set; } = 0.75f;
     /// <summary>The render layer of the interior (the mirror's camera leaves it out).</summary>
     public const uint CockpitLayer = 4;
     /// <summary>Every visual under a car (body, wheels, lamps, weapons): ground decals (oil, scorch) leave this layer out, so they paint the road, not the cars on it.</summary>
@@ -304,9 +310,15 @@ public partial class CarNode : Node3D
 
     private void Apply()
     {
-        bool inside = _inCar && !_outside, hidden = !I76.Sim.Views.OwnCar.Drawn(_inCar, _hoodView, _outside) || _heliGone;
+        bool inside = _inCar && !_outside, ownBody = inside && BodyInCockpit && !_hoodView;
+        bool hidden = (!I76.Sim.Views.OwnCar.Drawn(_inCar, _hoodView, _outside) && !ownBody) || _heliGone;
         if (_cockpit is not null) _cockpit.Visible = inside && _dash3d;
-        if (_body is not null) _body.Visible = !hidden;
+        if (_body is not null)
+        {
+            _body.Visible = !hidden;
+            // the body round the eye left out, the cockpit model in its place
+            _body.SetInstanceShaderParameter("eye_hole", ownBody ? new Vector4(Eye.X, Eye.Y, Eye.Z, EyeHole) : Vector4.Zero);
+        }
         foreach (var (node, _, _, _) in _wheels) node.Visible = !hidden && !_flung.Contains(node);
         foreach (var (_, node) in _weapons) node.Visible = !hidden && !_flung.Contains(node);
         // a turret's gun too: the in-car view draws the interior, not the car's outside (its underside showed through the roof)
@@ -627,6 +639,135 @@ public partial class CarNode : Node3D
             disc.SetInstanceShaderParameter("angle", dir * _rotorPhase * rps * Mathf.Tau);
             disc.SetInstanceShaderParameter("blur", blur);
         }
+    }
+
+    private float _aeroSpin = -1;
+
+    /// <summary>
+    /// I26: the Phantom's engine loop follows its engine flag (the new flight model's ignition landing parks it with no engine-stop
+    /// event): off, it winds down in pitch and volume (5 s) and stops; on again, it starts and winds up (3 s). Its jet layers ride on it.
+    /// </summary>
+    private void UpdateAircraftEngine(float dt)
+    {
+        if (!EnhancedFlightInput.NewPhantom(Sim)) return;
+        if (Wrecked || (Sim.Flags & VehicleFlags.Dead) != 0) return;
+        bool runs = EngineSoundPitch.LoopRuns((uint)Sim.Flags, false);
+        if (_aeroSpin < 0) _aeroSpin = runs ? 1 : 0;
+        float target = runs ? 1f : 0f;
+        _aeroSpin = Mathf.MoveToward(_aeroSpin, target, dt / (target > _aeroSpin ? 3f : 5f));
+        if (runs && _engine is null) RestartEngine();
+        if (!runs && _aeroSpin <= 0.001f && _engine is not null) StopEngine();
+        if (runs && (_whine is null && _whineLoop is not null || _thunder is null && _thunderLoop is not null || _burner is null && JetSounds is not null)) StartWhine();
+        if (_engine is null) { StopWhine(); return; }
+        float spinDb = 20f * Mathf.Log(Mathf.Max(_aeroSpin, 0.03f)) / Mathf.Log(10f), spinPitch = 0.35f + 0.65f * _aeroSpin;
+        _engine.GainDb = spinDb;
+        if (_whineLoop is not null && Sim.Heli is { } h)
+        {
+            // the Phantom's jet, from its spool: 0 ground idle (about 62% RPM on a real engine) to 1 full power.
+            // On the wheels the throttle sets the power; in the air cruise sits high, and asking for more speed runs it to full.
+            // As a real turbine: slow off idle, quickening near the top (idle to full in about 6.5 s, the top half over the last 2.7 s), winding down in about 4.5 s;
+            // the whir (the compressor's whine) climbs about 1.6x with the RPM, while the noise and the thrust come late,
+            // most of it above 90% RPM: the roar surges near the top and the takeoff thunder comes in last
+            const float min = I76.Sim.Vehicles.PilotFlight.PlaneMinSpeed, max = I76.Sim.Vehicles.PilotFlight.PlaneMaxSpeed;
+            bool wheels = (Sim.Flags & I76.Sim.Vehicles.HeliStep.Landed) != 0;
+            float cmd = Mathf.Clamp((h.Air - min) / (max - min), 0f, 1f);
+            // on the wheels the takeoff roll spools it up early: the throttle or the run toward liftoff speed, whichever is
+            // higher, and it spools faster there, so the roar is already building well before the wheels leave the ground
+            float roll = Mathf.Clamp(Sim.Speed / min, 0f, 1f);
+            float want = wheels ? Mathf.Max(Mathf.Clamp(Sim.Throttle, 0f, 1f), roll)
+                : (h.Air > Sim.Speed + 3f || Sim.Throttle > 0.1f ? 1f : 0.72f + 0.2f * cmd);
+            // I26: the afterburner (the nitrous) runs it past full: a jump as it lights, then on with the speed it builds, to
+            // 1 + overdrive at its top; it winds back with the speed after
+            const float overdrive = 0.6f, abTop = I76.Sim.Vehicles.PilotFlight.PlaneAfterburnerSpeed;
+            float over = Mathf.Clamp((Sim.Vel.Length() - max) / (abTop - max), 0f, 1f);
+            bool lit = !wheels && (Sim.Flags & VehicleFlags.TurboDrive) != 0;
+            if (lit) want = 1f + overdrive * (0.3f + 0.7f * over);
+            else if (!wheels && over > 0) want = Mathf.Max(want, 1f + overdrive * over);
+            if (_jetRpm < 0) _jetRpm = want;
+            if (lit && !_burnerLit) _jetRpm = Mathf.Max(_jetRpm, 1f + 0.15f * overdrive);   // the light's jump
+            _burnerLit = lit;
+            float rate = want > _jetRpm ? (_jetRpm >= 1f ? 0.7f : wheels ? 0.3f + 0.2f * _jetRpm : 0.1f + 0.12f * _jetRpm) : 0.22f;
+            _jetRpm = Mathf.MoveToward(_jetRpm, want, dt * rate);
+            // the ordinary range to 1; past it the burner's share, OD 0..1, pushes pitch and level well on (soft-clipped by the mix)
+            float r = Mathf.Min(_jetRpm, 1f), od = Mathf.Clamp((_jetRpm - 1f) / overdrive, 0f, 1f), loud = Mathf.Pow(r, 1.4f);
+            _engine.PitchScale = (0.85f + 0.3f * loud + 0.24f * od) * spinPitch;
+            _engine.GainDb = spinDb - 16f + 18f * loud + 7f * od;
+            if (_whine is not null)
+            {
+                _whine.PitchScale = (0.85f + 0.52f * r + 0.32f * od) * spinPitch;
+                _whine.GainDb = spinDb - 10f + 6f * r + 5f * od;
+            }
+            // the burner's own roar, in with the overdrive
+            if (_burner is not null)
+            {
+                _burner.PitchScale = (0.9f + 0.15f * od) * spinPitch;
+                _burner.GainDb = od <= 0.001f ? -80f : spinDb - 3f + 20f * Mathf.Log(od) / Mathf.Log(10f);
+            }
+            if (_thunder is not null)
+            {
+                float on = Mathf.Clamp((r - 0.35f) / 0.65f, 0f, 1f);
+                _thunder.PitchScale = (0.9f + 0.2f * r + 0.14f * od) * spinPitch;
+                _thunder.GainDb = on <= 0.001f ? -80f : spinDb - 5f + 30f * Mathf.Log(on) / Mathf.Log(10f) + 8f * od;
+            }
+        }
+        else _engine.PitchScale *= spinPitch;
+    }
+
+    private AudioStream? _whineLoop, _thunderLoop;
+    private Voice3D? _whine, _thunder;
+    /// <summary>I26: the afterburner's own roar layer (JetLoop.AfterburnerRoar), faded in while it burns.</summary>
+    private Voice3D? _burner;
+    private bool _burnerLit;
+
+    /// <summary>I26: the sound bank for the Phantom's made sounds (JetLoop.Effect): its flare launches and afterburner layer.</summary>
+    public I76.Game.Assets.AudioBank? JetSounds { get; set; }
+
+    /// <summary>One flare's launch, on the jet, each a little different in pitch so a salvo isn't machine-made.</summary>
+    private void PlayFlare()
+    {
+        const string name = I76.Formats.Audio.JetLoop.FlareSound;
+        if (JetSounds?.Get(name) is not { } s) return;
+        var p = Voice3D.OneShot(s, name, JetSounds.Limits(name));
+        p.PitchScale = 0.92f + 0.16f * GD.Randf();
+        AddChild(p);
+        p.Start();
+    }
+    private float _jetRpm = -1;
+
+    /// <summary>I26: the player-flown Phantom's afterburner, vapour and flares (JetFx), made when it is first flown.</summary>
+    private JetFx? _jetFx;
+    private System.Numerics.Vector3 _jetFxOrigin;
+
+    private void UpdateJetFx(float dt, System.Numerics.Vector3 origin)
+    {
+        if (Sim is not { Heli: { HasYaw: true } } || !EnhancedFlightInput.NewPhantom(Sim)) return;
+        if (_jetFx is null) { _jetFx = JetFx.Make(BodyBounds, _body?.Mesh); _jetFx.FlareLaunched = PlayFlare; AddChild(_jetFx); }
+        // its trails and flares are laid in Godot space: a rebase moves the world under them, so they move with it
+        else if (origin != _jetFxOrigin) _jetFx.Shift(Coords.ToGodot(_jetFxOrigin - origin));
+        _jetFxOrigin = origin;
+        _jetFx.Update(Sim, Modern, Wrecked, dt);
+        if (Voice3D.PlayerCar?.Invoke() == this) SpeedPunch.Feed(Sim, dt);   // the afterburner's punch on the player's view
+    }
+
+    /// <summary>I26: the Phantom's turbine whine, a second loop beside the engine's (JetLoop), pitched by its RPM.</summary>
+    public void SetJetWhine(AudioStream? whine, AudioStream? thunder = null)
+    {
+        _whineLoop = whine;
+        _thunderLoop = thunder;
+        StartWhine();
+    }
+
+    private void StartWhine()
+    {
+        if (_whineLoop is not null && _whine is null) { _whine = new Voice3D { Stream = _whineLoop, Autoplay = true, BaseDb = -6, Name = "Whine" }; AddChild(_whine); }
+        if (_thunderLoop is not null && _thunder is null) { _thunder = new Voice3D { Stream = _thunderLoop, Autoplay = true, BaseDb = 0, GainDb = -80, Name = "Thunder" }; AddChild(_thunder); }
+        if (_burner is null && JetSounds?.Get(I76.Formats.Audio.JetLoop.BurnerLoop, loop: true) is { } burn) { _burner = new Voice3D { Stream = burn, Autoplay = true, BaseDb = 0, GainDb = -80, Name = "Burner" }; AddChild(_burner); }
+    }
+
+    private void StopWhine()
+    {
+        foreach (var v in new[] { _whine, _thunder, _burner }) { v?.Stop(); v?.QueueFree(); }
+        _whine = _thunder = _burner = null;
     }
 
     /// <summary>A fixed weapon's parts: its gizmo's, but for a turret's moving ones.</summary>
@@ -1218,7 +1359,9 @@ public partial class CarNode : Node3D
         _stripClock += (float)GetProcessDeltaTime();
         UpdateRotors((float)GetProcessDeltaTime());
         TrotTeam((float)((_roll - _prevRoll) / SimClock.Tick), (float)GetProcessDeltaTime(), (Sim.Flags & VehicleFlags.Weightless) != 0);
+        UpdateAircraftEngine((float)GetProcessDeltaTime());
         UpdateHeliGone();
+        UpdateJetFx((float)GetProcessDeltaTime(), origin);
         if ((Sim.Flags & VehicleFlags.Airborne) == 0)
             _stripSpeed = System.Numerics.Vector3.Dot(Sim.Vel, Sim.Rot.Forward) < 0 ? -Sim.Speed : Sim.Speed;
         // the driver behind the glass turns the wheel as the car steers (Vehicle.Steer: the cockpit's own, and what a network snapshot carries

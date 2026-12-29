@@ -191,7 +191,7 @@ public partial class CombatView : Node3D
         AddChild(_caltrops);
         yield return null;
         // the Craterizer's bombs, the craters' scorches and the ground redrawn under them
-        AddChild(new CraterView { Name = "Craters", Combat = Combat, Origin = Origin, GroundAt = DrawnY, Builder = Builder, Modern = () => IsModern });
+        AddChild(new CraterView { Name = "Craters", Combat = Combat, Origin = Origin, GroundAt = DrawnY, Builder = Builder, Modern = () => IsModern, Alpha = () => Alpha?.Invoke() ?? 1f });
         yield return null;
         _chem = new ChemClouds { Name = "ChemClouds", SceneLight = SceneLight, Texture = ImageByStem };
         AddChild(_chem);
@@ -201,6 +201,12 @@ public partial class CombatView : Node3D
         yield return null;
         // the flame throwers' streams: the original's frames in the 1997 look, NapalmModern in the modern
         AddChild(new FlameStreams { Name = "Flames", Combat = Combat, Origin = Origin, CarOf = CarOf, Texture = TextureByStem, Modern = () => IsModern, SceneLight = SceneLight });
+        // I26: the Phantom's carpet-bomb sight on the ground (outside the cockpit)
+        AddChild(new CarpetSight
+        {
+            Name = "CarpetSight", Combat = Combat, Origin = Origin, GroundY = DrawnY,
+            InCockpit = () => Combat.World.Player is { } pl && CarOf?.Invoke(pl) is CarNode n && n.CockpitCamera?.Current == true,
+        });
         yield return null;
         _fx.SceneLight = SceneLight;
         _smoke = new RocketSmoke { Name = "RocketSmoke", Origin = Origin, SceneLight = SceneLight };
@@ -925,6 +931,15 @@ public partial class CombatView : Node3D
                     // The radar jammer's activation stops the lock warning as it plays cjamm.wav
                     if (c.Sound.Equals("cjamm.wav", StringComparison.OrdinalIgnoreCase) && c.Shooter == Combat.World.Player && CarOf?.Invoke(c.Shooter) is CarNode jammer)
                         jammer.StopSingle("clockon.wav");
+                    // I26: on the Phantom the jammer is its chaff and flares and the nitrous its afterburner, shown (JetFx), not heard
+                    if (c.Sound is { } snd && (snd.Equals("cjamm.wav", StringComparison.OrdinalIgnoreCase) || snd.Equals("bnitro.wav", StringComparison.OrdinalIgnoreCase))
+                        && EnhancedFlightInput.NewPhantom(c.Shooter))
+                    {
+                        bool jam = snd.Equals("cjamm.wav", StringComparison.OrdinalIgnoreCase);
+                        // the flares are heard one by one as they launch (JetFx); the afterburner lights with its own sound
+                        if (!jam) SoundOn(c.Shooter, I76.Formats.Audio.JetLoop.BurnerSound);
+                        break;
+                    }
                     // on the car, as the original's object sounds are: nitro's 4 s and the jammer's go with it
                     SoundOn(c.Shooter, c.Sound);
                     break;

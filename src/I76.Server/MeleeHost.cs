@@ -230,6 +230,12 @@ public sealed record ServerOptions
     /// </summary>
     public bool SmoothTerrain { get; init; }
     /// <summary>
+    /// The new flight model (GAME OPTIONS' NEW FLIGHT MODEL, i26-server's --new-flight-model; docs/pilot-flight.md): a
+    /// human's Phantom flies it, every other aircraft the original's. Off by default; carried in <see cref="JoinAccept.FlightModel"/>
+    /// for the clients' prediction.
+    /// </summary>
+    public bool FlightModel { get; init; }
+    /// <summary>
     /// The Smooth Terrain ground grid the game drives on, by hash (docs/multiplayer.md "The ground"): set by the host itself once it has
     /// its grid, so a host migration's options carry it and the successor plays on the very grid the old host sent it (which it holds);
     /// null: the host builds its own (or reads it back from its cache).
@@ -450,7 +456,7 @@ public sealed partial class MeleeHost : IModeHost
             else if (terrain.Drawn is { } drawn) GroundHash = I76.Formats.Assembly.GroundHash.Of(drawn.Surface, world.Terrain);
         }
         Mode.Start(this);
-        Session = new SimSession(Setup, SessionOptions.Network, o.Rate)
+        Session = new SimSession(Setup, SessionOptions.Networked(o.FlightModel), o.Rate)
         {
             // what the arena was built from, which its snapshots carry (docs/savestate.md)
             Build = Mode.Build,
@@ -868,7 +874,7 @@ public sealed partial class MeleeHost : IModeHost
         [.. Setup.World.Vehicles.Select(Info)],
         [.. _structureSerial.Where(kv => kv.Key.Destroyed || kv.Key.Thrown || kv.Key.Nodes.Any(n => n.Destroyed)).Select(kv => new StructureState(kv.Value, kv.Key.DestroyedMask()))],
         Mode.Rules.Kind, Mode.Rules.Goal, Mode.Rules.GoalValue, Mode.Rules.CtfTeams, (byte)Session.Rate.Label,
-        Map?.MissionSize ?? 0, Map?.MissionCrc ?? 0, Map?.TerrainSize ?? 0, Map?.TerrainCrc ?? 0, MapSet?.Hash) { Coop = Mode.JoinState(s), Cb = Options.AllowCb, Crosshair = Options.AllowCrosshair, IgnitionStaysOn = Options.IgnitionStaysOn, Turrets1997 = Options.Turrets1997, SmoothTerrain = Options.SmoothTerrain, Christmas = Options.ChristmasOut, GroundHash = GroundHash };
+        Map?.MissionSize ?? 0, Map?.MissionCrc ?? 0, Map?.TerrainSize ?? 0, Map?.TerrainCrc ?? 0, MapSet?.Hash) { Coop = Mode.JoinState(s), Cb = Options.AllowCb, Crosshair = Options.AllowCrosshair, IgnitionStaysOn = Options.IgnitionStaysOn, Turrets1997 = Options.Turrets1997, SmoothTerrain = Options.SmoothTerrain, Christmas = Options.ChristmasOut, GroundHash = GroundHash, FlightModel = Options.FlightModel };
 
     internal CarInfo? CarInfoFor(int serial) =>
         Setup.World.Vehicles.FirstOrDefault(v => v.NetId != 0 && Id(v) == serial) is { } car ? Info(car) : null;
@@ -1064,7 +1070,7 @@ public sealed partial class MeleeHost : IModeHost
         foreach (var r in Setup.Combat.Rounds)
         {
             if (r.NetId == 0 || r.Shooter.NetId == 0 || RoundState.WeaponIndex(r) is not { } wi) continue;
-            rounds.Add(new RoundState { Serial = r.NetId & 0xffffff, Shooter = Id(r.Shooter), Weapon = wi, Pos = r.Pos, Rot = r.Rot, Travelled = r.Travelled, Settled = r.Settled });
+            rounds.Add(new RoundState { Serial = r.NetId & 0xffffff, Shooter = Id(r.Shooter), Weapon = wi, Pos = r.Pos, Rot = r.Rot, Travelled = r.Travelled, Settled = r.Settled, AirDrop = r.AirDrop });
         }
         return rounds;
     }

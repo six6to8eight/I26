@@ -79,6 +79,16 @@ public sealed partial class SimWorld(IGround ground, CrtRand rand)
     public Func<Vehicle, bool>? External { get; set; }
     /// <summary>Where a helicopter's kill and crash go (the damage model).</summary>
     public IHeliDamage? HeliDamage { get; set; }
+    /// <summary>
+    /// I26, not the original's: the new flight model (<see cref="SessionOptions.PilotFlight"/>; off by default): a human's Phantom flies
+    /// <see cref="Vehicles.PilotFlight"/>; off, the original's model for every aircraft. The other aircraft and the AI's always fly the original's. docs/pilot-flight.md.
+    /// </summary>
+    public bool PilotFlight { get; set; }
+    /// <summary>
+    /// I26: called for each human aircraft under <see cref="PilotFlight"/> just before its step, after the AI's tick: the network
+    /// melee's bots fly their Phantoms through it (<see cref="Vehicles.BotPilot"/>); it does nothing for a person's car.
+    /// </summary>
+    public Action<Vehicle>? BotPilot { get; set; }
 
     private static bool Still(Vehicle v) => v.Vel.X * v.Vel.X < 1e-8f && v.Vel.Y * v.Vel.Y < 1e-8f && v.Vel.Z * v.Vel.Z < 1e-8f;
     public Action<Vehicle, float>? ExternalFrame { get; set; }
@@ -126,9 +136,12 @@ public sealed partial class SimWorld(IGround ground, CrtRand rand)
             if (v.Heli is { } heli)
             {
                 // The helicopter's update: the frame's contact record is fatal; no terrain sweep, no substeps, no far path
-                heli.Touched |= v.Rec.Hit;
+                // (I26: a pilot-flown Phantom on its wheels lives through a slow knock, PilotFlight.ContactKills)
+                heli.Touched |= PilotFlight && player ? global::I76.Sim.Vehicles.PilotFlight.ContactKills(v, v.Rec) : v.Rec.Hit;
                 v.Rec.Clear();
-                HeliStep.Frame(v, Ground, frameDelta, player, HeliDamage);
+                // I26: a bot's aircraft under pilot flight: its pilot's controls over the AI's (BotPilot)
+                if (PilotFlight && player) BotPilot?.Invoke(v);
+                HeliStep.Frame(v, Ground, frameDelta, player, HeliDamage, PilotFlight);
                 continue;
             }
             // No exemption for the player -- in a cut-scene with the camera far away it takes the far path too
@@ -161,9 +174,9 @@ public sealed partial class SimWorld(IGround ground, CrtRand rand)
         if (External?.Invoke(v) == true) { ExternalFrame?.Invoke(v, frameDelta); return; }
         if (v.Heli is { } heli)
         {
-            heli.Touched |= v.Rec.Hit;
+            heli.Touched |= PilotFlight && IsHuman(v) ? global::I76.Sim.Vehicles.PilotFlight.ContactKills(v, v.Rec) : v.Rec.Hit;
             v.Rec.Clear();
-            HeliStep.Frame(v, Ground, frameDelta, IsHuman(v), HeliDamage);
+            HeliStep.Frame(v, Ground, frameDelta, IsHuman(v), HeliDamage, PilotFlight);
             return;
         }
         if (IsFar(v)) FarFrame(v, frameDelta, IsHuman(v));

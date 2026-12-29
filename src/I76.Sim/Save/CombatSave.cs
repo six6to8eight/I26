@@ -17,9 +17,10 @@ public sealed partial class Combat
         a.For<Combat>()
             .Saved(nameof(Rounds), nameof(Events), nameof(RadarTarget), nameof(StructureTarget), nameof(RadarRange), nameof(RadarCamera), nameof(Difficulty), nameof(UnlimitedAmmo),
                 nameof(Unmodelled), nameof(MeleeActive), nameof(NetSession), nameof(_nextTimer), nameof(_arcs), nameof(RemoteSim), nameof(FrameDt),
-                nameof(Flames), nameof(FlameHoldEnabled), nameof(Clusters), nameof(Burns))
+                nameof(Flames), nameof(FlameHoldEnabled), nameof(Clusters), nameof(Burns), nameof(Sticks))
             .Structural("the mission build's world, effects, damage sink and sides", nameof(World), "effects", nameof(Damage), nameof(Team), nameof(IsBot), nameof(FreeForAll))
             .Structural("the install's rules, set by the mission build", nameof(NitroRules))
+            .Structural("the install's Cluster Bomb definition, set by the mission build", nameof(CarpetCluster))
             .Structural("a rule of the session: Play Options' Turrets at each mission start, resume and restore, a network game's host option at its build", nameof(TurretSlew1997))
             .Transient("the host's hook", nameof(HandgunShot))
             .Transient("a dedicated server's observers, set again by the host that builds the session", nameof(BulletStat), nameof(MountStat), nameof(FlightEnded), nameof(LaunchFlight), nameof(OilContact))
@@ -33,8 +34,9 @@ public sealed partial class Combat
             .Transient("a dedicated server's shot counts only; the simulation never reads it", nameof(Round.FiringMount))
             .Saved(nameof(Round.Kind), nameof(Round.Shooter), nameof(Round.Def), nameof(Round.Pos), nameof(Round.Rot), nameof(Round.LocalVel), nameof(Round.Life),
                 nameof(Round.Age), nameof(Round.Travelled), nameof(Round.Count), nameof(Round.Damage), nameof(Round.Target), nameof(Round.PrevPos), nameof(Round.Vel),
-                nameof(Round.Launched), nameof(Round.Settled), nameof(Round.NetId))
+                nameof(Round.Launched), nameof(Round.Settled), nameof(Round.NetId), nameof(Round.AirDrop))
             .Derived("the definition's ordnance (a Molotov's fire drops the patch's: HandWeapons.OrdnanceOf)", nameof(Round.Ord));
+        a.For<Stick>().Saved(nameof(Stick.Plane), nameof(Stick.Weapon), nameof(Stick.Next), nameof(Stick.Clock), nameof(Stick.Gap));
         a.For<Bomblets>()
             .Saved(nameof(Bomblets.Round), nameof(Bomblets.Left), nameof(Bomblets.Live), nameof(Bomblets.At), nameof(Bomblets.Due));
         a.For<Flame>()
@@ -71,9 +73,11 @@ public sealed partial class Combat
             w.Int(r.NetId); w.U32(r.Kind); w.Car(r.Shooter);
             w.Refs.WriteWeapon(w, r.Shooter, DefOwner(r)!);
             w.V3(r.Pos); w.Rows(r.Rot); w.V3(r.LocalVel); w.F32(r.Life); w.F32(r.Age); w.F32(r.Travelled); w.Int(r.Count); w.Int(r.Damage);
-            w.Obj(r.Target); w.V3(r.PrevPos); w.V3(r.Vel); w.Bool(r.Launched); w.Bool(r.Settled);
+            w.Obj(r.Target); w.V3(r.PrevPos); w.V3(r.Vel); w.Bool(r.Launched); w.Bool(r.Settled); w.U8(r.AirDrop);
         }
         var flames = Flames.Where(f => f.Owner.Armory?.LoadOrder.Any(x => x.Def.File == f.Weapon.Def.File) == true).ToList();
+        w.VarU((ulong)Sticks.Count);
+        foreach (var s in Sticks) { w.Car(s.Plane); w.Refs.WriteWeapon(w, s.Plane, s.Weapon); w.Int(s.Next); w.F32(s.Clock); w.F32(s.Gap); }
         w.VarU((ulong)flames.Count);
         foreach (var f in flames)
         {
@@ -86,7 +90,11 @@ public sealed partial class Combat
         foreach (var b in clusters)
         {
             var r = b.Round;
-            w.Int(r.NetId); w.U32(r.Kind); w.Car(r.Shooter); w.Refs.WriteWeapon(w, r.Shooter, DefOwner(r)!);
+            w.Int(r.NetId); w.U32(r.Kind); w.Car(r.Shooter);
+            // a carpet's cluster bomb is no weapon of its shooter's: the install's definition (CarpetCluster)
+            bool carpet = CarpetCluster is not null && ReferenceEquals(r.Def, CarpetCluster);
+            w.Bool(carpet);
+            if (!carpet) w.Refs.WriteWeapon(w, r.Shooter, DefOwner(r)!);
             w.V3(r.Pos); w.Rows(r.Rot); w.Int(r.Count); w.Int(r.Damage); w.Obj(r.Target);
             w.Int(b.Left);
             for (int i = 0; i < Bomblets.Slots; i++) { w.Bool(b.Live[i]); w.V3(b.At[i]); w.F32(b.Due[i]); }
@@ -132,8 +140,14 @@ public sealed partial class Combat
             {
                 NetId = id, Kind = kind, Shooter = shooter, Def = def, Ord = HandWeapons.OrdnanceOf(def, kind) ?? throw r.Mismatch($"{def.File} has no ordnance"),
                 Pos = r.V3(), Rot = r.Rows(), LocalVel = r.V3(), Life = r.F32(), Age = r.F32(), Travelled = r.F32(), Count = r.Int(), Damage = r.Int(),
-                Target = r.Obj(), PrevPos = r.V3(), Vel = r.V3(), Launched = r.Bool(), Settled = r.Bool(),
+                Target = r.Obj(), PrevPos = r.V3(), Vel = r.V3(), Launched = r.Bool(), Settled = r.Bool(), AirDrop = r.U8(),
             });
+        }
+        Sticks.Clear();
+        for (int k = r.Count(); k > 0; k--)
+        {
+            var plane = r.Car()!;
+            Sticks.Add(new Stick { Plane = plane, Weapon = r.Refs.ReadWeapon(r), Next = r.Int(), Clock = r.F32(), Gap = r.F32() });
         }
         Flames.Clear();
         for (int k = r.Count(); k > 0; k--)
@@ -147,7 +161,7 @@ public sealed partial class Combat
         for (int k = r.Count(); k > 0; k--)
         {
             int id = r.Int(); uint kind = r.U32(); var shooter = r.Car()!;
-            var def = r.Refs.ReadWeapon(r).Def;
+            var def = r.Bool() ? CarpetCluster ?? throw r.Mismatch("a carpet's cluster bomb with no Cluster Bomb definition") : r.Refs.ReadWeapon(r).Def;
             var round = new Round
             {
                 NetId = id, Kind = kind, Shooter = shooter, Def = def, Ord = def.Ordnance ?? throw r.Mismatch($"{def.File} has no ordnance"),
