@@ -29,7 +29,7 @@ public sealed class MeleeData
     }
 
     /// <summary>Where CONFIGURE CHASSIS keeps the variants it saves (the original's addon\&lt;stem&gt;&lt;n&gt;.vcf).</summary>
-    public string AddonDir { get; } = "user://addon";
+    public string AddonDir { get; } = SharedUserData.Addon;   // EXPERIMENTAL: shared with the stock build (SharedUserData)
 
     /// <summary>The models whose first variant loads; their index is the blueprint index (bank 0x3c, clamped to 23).</summary>
     public List<Model> Models { get; } = [];
@@ -37,7 +37,7 @@ public sealed class MeleeData
 
     /// <summary>The base game's list (i76car.def's built-in table, CarTable.BaseModels); <paramref name="hidden"/> appends the complete hidden models, <paramref name="christmas"/> Santa's sleigh.</summary>
     public MeleeData(AssetVfs vfs, bool hidden = false, bool christmas = false)
-        : this(vfs, WithHidden(vfs, CarTable.BaseModels.Select(m => (m.Id, m.Stem, m.Variants, (int?)null, false)).ToList(), hidden, christmas, 23, null), "user://addon", hidden, christmas) { }
+        : this(vfs, WithHidden(vfs, CarTable.BaseModels.Select(m => (m.Id, m.Stem, m.Variants, (int?)null, false)).ToList(), hidden, christmas, 23, null), SharedUserData.Addon, hidden, christmas) { }
 
     /// <summary>The Nitro Pack's cars (nitscar.def or nitcar.def): the art id is the row's own, clamped to 36 (bank 54 sprites 2·id, 2·id+1; bank 55 sprite id).</summary>
     public MeleeData(AssetVfs vfs, IEnumerable<I76.Formats.Shell.CarRow> rows, string addonDir, bool hidden = false, bool christmas = false)

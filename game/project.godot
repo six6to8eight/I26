@@ -7,7 +7,7 @@ config_version=5
 config/name="I26"
 config/icon="res://Assets/icon.svg"
 config/use_custom_user_dir=true
-config/custom_user_dir_name="I26"
+config/custom_user_dir_name="I26_experimental"
 config/project_settings_override="user://log_settings.cfg"
 run/main_scene="res://Scenes/Main.tscn"
 ; every line of the log is on the disk at once, in the release too: a crash of the engine's own would lose the last few KB, the ones that matter

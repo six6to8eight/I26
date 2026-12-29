@@ -467,7 +467,7 @@ def entitlements_ok(sl, arch):
 plist = plistlib.loads(read("I26.app/Contents/Info.plist"))
 exe = plist["CFBundleExecutable"]
 if "I26.app/Contents/MacOS/" + exe not in names: die("CFBundleExecutable %s is not in Contents/MacOS" % exe)
-if plist["CFBundleIdentifier"] != "io.github.vahokif.i26": die("bundle id " + plist["CFBundleIdentifier"])
+if plist["CFBundleIdentifier"] != "io.github.six6to8eight.i26experimental": die("bundle id " + plist["CFBundleIdentifier"])   # EXPERIMENTAL: its own (docs/EXPERIMENTAL.md)
 if "I26.app/Contents/_CodeSignature/CodeResources" not in names: die("no _CodeSignature")
 if not z.getinfo(pre + "I26.app/Contents/MacOS/" + exe).external_attr >> 16 & 0o111: die("the executable is not executable")
 main = slices(read("I26.app/Contents/MacOS/" + exe))
