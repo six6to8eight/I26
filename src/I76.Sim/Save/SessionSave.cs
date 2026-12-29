@@ -44,10 +44,11 @@ public sealed partial class SimSession
         a.For<DriverState>()
             .Saved(nameof(DriverState.HoldUp), nameof(DriverState.HoldDown), nameof(DriverState.HoldRight), nameof(DriverState.HoldLeft),
                 nameof(DriverState.Fire), nameof(DriverState.Keys), nameof(DriverState.Armed));
-        a.For<CarInput>().Saved(nameof(CarInput.Buttons), nameof(CarInput.Commands), nameof(CarInput.Steer), nameof(CarInput.Throttle));
+        a.For<CarInput>().Saved(nameof(CarInput.Buttons), nameof(CarInput.Commands), nameof(CarInput.Steer), nameof(CarInput.Throttle),
+            nameof(CarInput.Pitch), nameof(CarInput.Roll), nameof(CarInput.AimYaw), nameof(CarInput.AimPitch));
         a.For<NetIds>().Saved("_next");
         a.For<SimRate>().Structural("the session's rate, checked against the snapshot's header", nameof(SimRate.Label), nameof(SimRate.TickSeconds));
-        a.For<SessionOptions>().Structural("the session's options, set by whoever builds it", nameof(SessionOptions.DebugHooks), nameof(SessionOptions.ModernPhysics), nameof(SessionOptions.Far));
+        a.For<SessionOptions>().Structural("the session's options, set by whoever builds it", nameof(SessionOptions.DebugHooks), nameof(SessionOptions.ModernPhysics), nameof(SessionOptions.Far), nameof(SessionOptions.PilotFlight));
         a.For<CrtRand>().Saved(nameof(CrtRand.Seed)).Structural("a recorded trace of the original's draws (oracle mode, never snapshotted)", "_oracle");
     }
 
@@ -133,6 +134,7 @@ public sealed partial class SimSession
         {
             w.Int(d.Slot); w.Car(d.Car);
             w.U32((uint)d.Input.Buttons); w.U32((uint)d.Input.Commands); w.Int(d.Input.Steer); w.Int(d.Input.Throttle);
+            w.Int(d.Input.Pitch); w.Int(d.Input.Roll); w.Int(d.Input.AimYaw); w.Int(d.Input.AimPitch);
             var s = d.State;
             w.F32(s.HoldUp); w.F32(s.HoldDown); w.F32(s.HoldRight); w.F32(s.HoldLeft); w.Bool(s.Fire); w.U8(s.Keys);
             // the armoury the latched request goes to: its car's (a stale one, from before a renewal, as the car's own)
@@ -244,7 +246,8 @@ public sealed partial class SimSession
             int slot = r.Int();
             var car = r.Car()!;
             var d = _drivers.FirstOrDefault(x => x.Slot == slot && x.Car == car) ?? new Driver(car, slot);
-            d.Input = new CarInput { Buttons = (CarButtons)r.U32(), Commands = (CarCommands)r.U32(), Steer = (short)r.Int(), Throttle = (short)r.Int() };
+            d.Input = new CarInput { Buttons = (CarButtons)r.U32(), Commands = (CarCommands)r.U32(), Steer = (short)r.Int(), Throttle = (short)r.Int(),
+                Pitch = (short)r.Int(), Roll = (short)r.Int(), AimYaw = (short)r.Int(), AimPitch = (short)r.Int() };
             var s = new DriverState { HoldUp = r.F32(), HoldDown = r.F32(), HoldRight = r.F32(), HoldLeft = r.F32(), Fire = r.Bool(), Keys = r.U8() };
             s.Armed = r.Car()?.Armory;
             d.State = s;

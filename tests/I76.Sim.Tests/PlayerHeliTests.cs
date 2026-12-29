@@ -97,7 +97,8 @@ public class PlayerHeliTests
         var asm = new ModelAssembler(vfs);
         var setup = MissionSetup.Build(vfs, new MissionWorld(vfs, asm, install.Resolve("miss16", "m01.msn")!), asm, "vhelif.vcf", melee: ["vhelif.vcf"]);
         setup.Melee?.Start();
-        var session = new I76.Sim.Session.SimSession(setup, rate: I76.Sim.Session.SimRate.FromLabel(28));
+        // the original's model (I26's pilot flight lands on the key: PilotFlightTests)
+        var session = new I76.Sim.Session.SimSession(setup, I76.Sim.Session.SessionOptions.SinglePlayer with { PilotFlight = false }, I76.Sim.Session.SimRate.FromLabel(28));
         var p = setup.World.Player!;
         session.AddDriver(p);
         Assert.True(p.IsHeli);

@@ -280,6 +280,8 @@ public partial class Cockpit : Node
     // rows: from-state pair; columns: L, L+down, none, down, R, R+down, up
     private static readonly int[][] Transitions = [[0, 1, 2, 3, 2, 3, 2], [0, 1, 2, 3, 4, 5, 4], [2, 3, 2, 3, 4, 5, 6], [4, 5, 4, 5, 4, 5, 6]];
     private int _state = 2;
+    /// <summary>The Phantom's head pitch ahead and on the down glance (degrees, down positive as <see cref="HeadStates"/>).</summary>
+    public const float JetAhead = 3f, JetDown = 24f;
     private float _yaw, _pitch = -13 * Mathf.Pi / 180, _roll;
 
     /// <summary>Whether the head is turned (the 2D panels and the gun are off while it is).</summary>
@@ -288,6 +290,7 @@ public partial class Cockpit : Node
     // the port's free look on the pad's look stick (FreeLook) and mouse (MouseCockpitOffset)
     private readonly FreeLook _look = new();
     private readonly I76.Sim.Views.MouseCockpitOffset _mouseHead = new();
+    private int _flightSnap;
     private FreeLook.Pose _pose;
     private bool _freeLooking;
 
@@ -357,13 +360,20 @@ public partial class Cockpit : Node
         // capture hook: I76_HEAD_STATE=N holds the glance state (4 looks out of the right window, 0 the left)
         if (int.TryParse(System.Environment.GetEnvironmentVariable("I76_HEAD_STATE"), out int hs) && hs is >= 0 and <= 7) _state = hs;
         var (ty, tp, tr) = HeadStates[_state];
+        // I26: the Phantom's seat is set for the gunsight: ahead it looks 3° down over the panel (the centre mirror in view) (the cars' 13° up showed only
+        // the glareshield's top), the down glance 24° down onto the panel and the knees
+        if (EnhancedFlightInput.NewPhantom(Car) && _state is 2 or 3) tp = _state == 2 ? JetAhead : JetDown;
         float yawT = ty * Mathf.Pi / 180, pitchT = tp * Mathf.Pi / 180, rollT = tr * Mathf.Pi / 180;
         // the free look: facing forward with no glance key held, the stick's or mouse's own aim (a little roll into the turn, as the glances lean)
         bool freeAllowed = _state == 2 && col == 2 && I76.Formats.Input.DashToggle.FreeLookAllowed(Node3D.Dash3D);
-        var fh = freeAllowed ? FreeLook.Head(sx, sy) : null;
+        bool jet = EnhancedFlightInput.NewPhantom(Car);
+        var fh = freeAllowed ? FreeLook.Head(sx, sy, jet) : null;
+        _mouseHead.Jet = jet;
         if (MouseCamera.CockpitActive && freeAllowed)
         {
             var (my, mp) = MouseCamera.Take();
+            // Enhanced Flight's free look let go: the head snaps back forward
+            if (_flightSnap != EnhancedFlightInput.SnapEpoch) { _flightSnap = EnhancedFlightInput.SnapEpoch; _mouseHead.Reset(); }
             _mouseHead.Step(dt, MouseCamera.ReturnBehind, fh is not null || Controls.Down("pilot_glance_target"), my, mp);
         }
         else
@@ -376,7 +386,9 @@ public partial class Cockpit : Node
             yawT = stickHead.Yaw * Mathf.Pi / 180;
             pitchT = stickHead.Pitch * Mathf.Pi / 180;
             rollT = System.Math.Clamp(stickHead.Yaw / 90f, -1f, 1f) * 2 * Mathf.Pi / 180;
-            _freeLooking = MathF.Abs(stickHead.Yaw) > 15 || MathF.Abs(stickHead.Pitch - FreeLook.Rest) > 10;
+            // (from the head's own rest: the jet's is 3° down, a car's 13° up; measured from a car's, any touch of the stick in the
+            // jet read as looking away and hid the Phantom's sight)
+            _freeLooking = MathF.Abs(stickHead.Yaw) > 15 || MathF.Abs(stickHead.Pitch - (jet ? FreeLook.JetRest : FreeLook.Rest)) > 10;
         }
         else if (_mouseHead.HasOffset)
         {
@@ -418,7 +430,14 @@ public partial class Cockpit : Node
         {
             // game yaw is to the right and Godot's Z is mirrored: a right turn is a negative Y rotation here
             cam.Basis = Sway(dt) * Basis.FromEuler(new Vector3(-_pitch, -_yaw, _roll), EulerOrder.Yxz);   // the Z mirror negates pitch and yaw, not roll
-            cam.Fov = I76.Sim.Views.ViewFov.Main;
+            cam.Fov = I76.Sim.Views.ViewFov.Main + SpeedPunch.Fov;   // (I26: the afterburner's punch)
+            // I26: in the jet, looking back past 100° the pilot leans out and up toward that side (15 cm, 10 cm by 140°), over the
+            // canopy sill to the wing; game x is Godot's x
+            if (jet)
+            {
+                float lean = Mathf.SmoothStep(100f, 140f, MathF.Abs(_yaw) * 180f / Mathf.Pi);
+                cam.Position = Node3D.Eye + new Vector3(MathF.Sign(_yaw) * 0.15f * lean, 0.10f * lean, 0);
+            }
         }
         // arms rise past ±58° / 53° to the side windows (the handguns): the sim moves them with the next tick
         _wantArm[0] = (_state == 4 || _mouseHead.HasOffset) && _yaw > 1.0123f;
@@ -433,7 +452,11 @@ public partial class Cockpit : Node
     private Basis Sway(float dt)
     {
         var rot = Car.Rot;
-        _sway.Step(Car.Accel, rot.Right, rot.Forward, dt);
+        // I26: a Phantom's e-brake maneuvers (and the overspeed shed after one) hold the head as it is: their afterburner surge and
+        // 9 g turns drove the sway's back term (16 times the forward one) far enough to tip the eye down to the stick
+        bool maneuver = EnhancedFlightInput.NewPhantom(Car) && Car.Heli is { } h
+            && (h.Move != 0 || Car.Vel.Length() > I76.Sim.Vehicles.PilotFlight.PlaneMaxSpeed + 0.5f);
+        if (!maneuver) _sway.Step(Car.Accel, rot.Right, rot.Forward, dt);
         var (r, u, f) = _sway.Basis(Car.P.Track, Car.P.Wheelbase);
         // the game's rows as columns, conjugated by the Z mirror: x and y keep their axes' z negated, z is negated whole
         static Vector3 M(System.Numerics.Vector3 v) => new(v.X, v.Y, -v.Z);

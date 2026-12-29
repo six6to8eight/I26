@@ -57,6 +57,7 @@ public partial class ChaseCamera : Camera3D
     private const float StickYawRate = 180, StickPitchRate = 90;
     private bool _orbiting;
     private readonly I76.Sim.Views.ChaseOrbit _orbit = new() { Pitch = DefaultPitch };
+    private int _flightSnap;
     private int _epoch = MouseCamera.ZoomEpoch;
     private float _wheel = MouseCamera.ZoomOf(ViewZoom.Kind.Chase);
 
@@ -129,6 +130,8 @@ public partial class ChaseCamera : Camera3D
             // the stick and the mouse (Mouse Camera) are offsets on the targets, the stick's eased with them as ever, the mouse's
             // more closely (ChaseOrbit); they ease back behind the car a few seconds after either last moved (Camera Return)
             var (my, mp) = MouseCamera.Take();
+            // Enhanced Flight's free look let go: the view snaps back behind
+            if (_flightSnap != EnhancedFlightInput.SnapEpoch) { _flightSnap = EnhancedFlightInput.SnapEpoch; _orbit.Reset(); }
             _orbit.Move(ay * Mathf.DegToRad(StickYawRate) * dt, ap * Mathf.DegToRad(StickPitchRate) * dt, my, mp, dt, MouseCamera.ReturnBehind);
         }
         else if (!dead) { if (!MouseCamera.CockpitActive) MouseCamera.Take(); _orbit.Away(Lent?.Invoke() == true); }
@@ -169,7 +172,7 @@ public partial class ChaseCamera : Camera3D
         Basis3 ry = new(new(cy, 0, sy), new(0, 1, 0), new(-sy, 0, cy));
         Basis3 h = new(new(ch, 0, -sh), new(0, 1, 0), new(sh, 0, ch));
         var m = rx * ry * h;
-        float d = MathF.Min(_zoom * Radius * _wheel, 150f);
+        float d = MathF.Min(_zoom * Radius * _wheel, 150f) * SpeedPunch.Trail;   // I26: the afterburner's fall-back
         var centre = Game(centreG);
         if (Fixed is { } lift && !dead) centre.Y += lift.Lift;
         var eye = centre - m.R2 * d;

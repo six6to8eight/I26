@@ -12,10 +12,19 @@ public sealed record SessionOptions
     public bool ModernPhysics { get; init; } = true;
     /// <summary>Whose position decides the cars' near and far paths.</summary>
     public FarPolicy Far { get; init; } = FarPolicy.Player;
+    /// <summary>
+    /// I26: the new flight model (Play Options' Flight Model; a network game's is the host's, carried in the join accept so every
+    /// client predicts the model the server runs). For now it covers the Phantom only (docs/pilot-flight.md); off (the default),
+    /// every aircraft flies the original's model.
+    /// </summary>
+    public bool PilotFlight { get; init; }
 
     /// <summary>One player at one machine: everything as the game has it.</summary>
     public static SessionOptions SinglePlayer { get; } = new();
 
-    /// <summary>A networked session: no debug hooks, the original physics only, near and far by the players' cars.</summary>
+    /// <summary>A networked session: no debug hooks, the original physics only, near and far by the players' cars; the flight model the host's (<see cref="Networked"/>).</summary>
     public static SessionOptions Network { get; } = new() { DebugHooks = false, ModernPhysics = false, Far = FarPolicy.Humans };
+
+    /// <summary>A networked session flying the host's flight model.</summary>
+    public static SessionOptions Networked(bool flightModel) => Network with { PilotFlight = flightModel };
 }

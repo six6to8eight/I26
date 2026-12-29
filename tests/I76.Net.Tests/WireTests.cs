@@ -14,8 +14,20 @@ public class WireTests
     [Fact]
     public void TheProtocolIs34()
     {
-        Assert.Equal(36, Protocol.Version);   // 36: the Christmas extras (the host's word in the join accept, the sleigh and its weapons by name); 35: a wheel's slow state carries the tyre's radius, not its mount; 34: the host's smoothed ground's fingerprint in the join accept, and its ground grid offered before the seat (33: a kill told as a wreck made before the client joined (32: the Fuzz-Buster's warning and the restored cut specials; 31: the cars burning with napalm; 30: co-op poems; 29: a melee arena's own vehicles; 28: the host's Smooth Terrain; 27: the co-op lobby's rename, and the sim's portable maths)
-        Assert.Equal(27, I76.Sim.Save.SnapshotHeader.CurrentVersion);   // 27: a wheel's tyre radius apart from its mount; 26: the ground grid's hash in the header (25: the craters in the ground; 24: the napalm burns; 23: a car's handguns by their file)
+        Assert.Equal(37, Protocol.Version);   // 37: the new flight model (the host's word in the join accept, the 20-byte input, the Phantom's state in the own car's motion, a round's air drop); 36: the Christmas extras (the host's word in the join accept, the sleigh and its weapons by name); 35: a wheel's slow state carries the tyre's radius, not its mount; 34: the host's smoothed ground's fingerprint in the join accept, and its ground grid offered before the seat (33: a kill told as a wreck made before the client joined (32: the Fuzz-Buster's warning and the restored cut specials; 31: the cars burning with napalm; 30: co-op poems; 29: a melee arena's own vehicles; 28: the host's Smooth Terrain; 27: the co-op lobby's rename, and the sim's portable maths)
+        Assert.Equal(28, I76.Sim.Save.SnapshotHeader.CurrentVersion);   // 28: the new flight model (HeliState's I26 block, the input's flight axes, the carpet's sticks, a round's air drop); 27: a wheel's tyre radius apart from its mount; 26: the ground grid's hash in the header (25: the craters in the ground; 24: the napalm burns; 23: a car's handguns by their file)
+    }
+
+    /// <summary>A round's air drop rides in its cold record (protocol 37): a client draws a Phantom's carpet bomb falling, not lying armed.</summary>
+    [Fact]
+    public void ARoundsAirDropCrossesTheWire()
+    {
+        foreach (byte air in new byte[] { 0, I76.Sim.Weapons.Combat.AirPlain, I76.Sim.Weapons.Combat.AirCrater, I76.Sim.Weapons.Combat.AirCluster })
+        {
+            var s = new RoundState { Serial = 7, Shooter = 3, Weapon = 2, Settled = air == 0, AirDrop = air, Rot = I76.Sim.Math.Rows.Identity };
+            var back = RoundState.FromRec(7, s.Rec(0));
+            Assert.Equal((air, 3, (byte)2, air == 0), (back.AirDrop, back.Shooter, back.Weapon, back.Settled));
+        }
     }
 
     /// <summary>The host's ignition lock (protocol 23): the join accept's last byte and one of the listing's host rules; an older listing without them reads as off.</summary>
@@ -47,6 +59,12 @@ public class WireTests
             var r4 = new NetReader(w.Span);
             r4.U8();
             Assert.Equal(hash, JoinAccept.Read(ref r4).GroundHash);
+            w.Clear();
+            // protocol 37: the host's flight model
+            (acc with { FlightModel = on }).Write(w);
+            var r5 = new NetReader(w.Span);
+            r5.U8();
+            Assert.Equal(on, JoinAccept.Read(ref r5).FlightModel);
             w.Clear();
             var info = new SessionInfo(7, Protocol.Version, "Night", "M05.MSN", 1, 8, false, false, 0, 0, false, [], IgnitionStaysOn: on);
             info.Write(w);
@@ -245,7 +263,7 @@ public class WireTests
         Assert.Equal((11138u, 0xdeadbeefu, 32768u, 0x12345678u), (fp.MapSize, fp.MapCrc, fp.TerrainSize, fp.TerrainCrc));
 
         // the server's rate rides in the accept; one that is not offered is refused, and so is a client of the old protocol
-        Assert.Equal(36, Protocol.Version);
+        Assert.Equal(37, Protocol.Version);
         Assert.Equal(20, acc2.RateHz);
         w.Clear();
         (acc with { RateHz = 60 }).Write(w);
@@ -493,7 +511,7 @@ public class InputQueueTests
         var bad = new CarInput { Buttons = (CarButtons)0xffffffff, Commands = (CarCommands)0xffffffff, Steer = short.MinValue, Throttle = short.MinValue };
         q.Add(Msg(1, bad));
         var i = q.Next();
-        Assert.Equal((CarButtons)0xffff, i.Buttons);
+        Assert.Equal(InputQueue.Buttons, i.Buttons);   // the original's sixteen and the new flight model's
         Assert.False(i.Has(CarCommands.Skip) || i.Has(CarCommands.Poem));
         // the typed cheats are single player's: a server never applies them
         Assert.False(i.Has(CarCommands.CheatGetDown | CarCommands.CheatFlatFL | CarCommands.CheatFlatFR | CarCommands.CheatFlatRL | CarCommands.CheatFlatRR));
@@ -504,6 +522,13 @@ public class InputQueueTests
         // the analog positions mean nothing without the analog bit
         q.Add(Msg(2, new CarInput { Steer = 999 }));
         Assert.Equal(0, q.Next().Steer);
+        // Enhanced Flight's axes mean nothing without its bit, and its pitch and roll stay in ±32767
+        q.Add(Msg(3, new CarInput { Pitch = 5, Roll = 6, AimYaw = 7, AimPitch = 8 }));
+        var n = q.Next();
+        Assert.Equal((0, 0, 0, 0), ((int)n.Pitch, (int)n.Roll, (int)n.AimYaw, (int)n.AimPitch));
+        q.Add(Msg(4, new CarInput { Buttons = CarButtons.Flight, Pitch = short.MinValue, Roll = short.MinValue, AimYaw = short.MinValue, AimPitch = 8 }));
+        n = q.Next();
+        Assert.Equal((-short.MaxValue, -short.MaxValue, (int)short.MinValue, 8), ((int)n.Pitch, (int)n.Roll, (int)n.AimYaw, (int)n.AimPitch));
     }
 
     [Fact]

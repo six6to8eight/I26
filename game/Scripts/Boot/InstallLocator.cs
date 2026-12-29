@@ -22,6 +22,7 @@ namespace I76.Game.Boot;
 ///   --restrict a,b,c   (with --host-listen: WEAPON RESTRICTIONS, as i26-server's: all, slugs, mortars, missiles, flames, droppers, a .gdf, class:tier; specials, jammer, nitro, blower ...)
 ///   --turrets  (with --host-listen: cars may carry several roof turrets; else the host form's setting)
 ///   --smooth-terrain | --no-smooth-terrain   (Smooth Terrain, the smoothed terrain drawn and the cars on it: for single player and a listen host; else the settings)
+///   --new-flight-model | --original-flight-model   (the Phantom's new flight model or the original's for every aircraft: for single player and a listen host; else the settings)
 ///   --hidden   (with --host-listen: the game allows the hidden weapons and cars; else the Hidden Weapons & Cars setting)
 ///   --christmas | --no-christmas   (the Christmas extras out or put away, whatever the date: docs/hidden-content.md §7)
 ///   --invite-only   (with --host-listen: each join waits for the host's Ctrl+Y / Ctrl+N, Ctrl+H to ask about the next first)
@@ -168,6 +169,10 @@ public sealed class LaunchOptions
     public bool? SmoothTerrain { get; set; }
     /// <summary>The same for a listen server: --smooth-terrain / --no-smooth-terrain, or the shell's host form (null: its setting).</summary>
     public bool? HostSmoothTerrain { get; set; }
+    /// <summary>--new-flight-model / --original-flight-model: the flight model for a single-player start (null: Play Options' setting).</summary>
+    public bool? FlightModel { get; set; }
+    /// <summary>The same for a listen server, or the shell's host form (null: its setting).</summary>
+    public bool? HostFlightModel { get; set; }
     /// <summary>--map-downloads ask|always|never: a host's custom map this install lacks (null: the setting).</summary>
     public int? MapDownloads { get; set; }
     /// <summary>--seed N: every mission's rand stream starts at N (spawn points, AI choices, damage rolls, debris), to reproduce a run.</summary>
@@ -353,6 +358,8 @@ public sealed class LaunchOptions
                 case "--turrets-1998": o.Turrets1997 = false; break;
                 case "--smooth-terrain": o.SmoothTerrain = o.HostSmoothTerrain = true; break;
                 case "--no-smooth-terrain": o.SmoothTerrain = o.HostSmoothTerrain = false; break;
+                case "--new-flight-model": o.FlightModel = o.HostFlightModel = true; break;
+                case "--original-flight-model": o.FlightModel = o.HostFlightModel = false; break;
                 case "--no-crosshair": o.Crosshair = false; break;
                 case "--map-downloads":
                 {

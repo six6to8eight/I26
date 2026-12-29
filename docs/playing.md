@@ -180,6 +180,12 @@ cornering force (so corrections do not squeal or twitch; a key held past 0.6 s g
 slide by itself, so a car that has stepped out comes back in line with no key held. Off is the original's ramp. The
 throttle keys are the original's either way, and a pad is unaffected.
 
+**Flight Model** (Play Options; Original by default, New for the new one): the new flight model for the aircraft you fly. For
+now it changes the Phantom alone, which flies as a jet (a take-off roll on flat ground, banked turns, G limits, maneuvers on the
+e-brake, a landing roll); the helicopters, the UFO and the balloon fly as the original's either way, and the AI's aircraft always
+do. It takes effect from the next mission start. In a network game the host decides (GAME OPTIONS' NEW FLIGHT MODEL; i26-server's
+`--new-flight-model`). Details: [pilot-flight.md](pilot-flight.md).
+
 **Smooth Terrain** (Play Options; on by default, off for the original's ground): smoother ground and straight cliffs, and the cars
 drive on them. On, the modern look draws the smoothed terrain (a cliff or a bank that runs at a slant or round a curve has a straight or round
 outline, no sawtooth, and a face as steep as the original's) and the cars drive and collide on it, cliffs and all, instead of the

@@ -179,9 +179,23 @@ public sealed partial class MeleeGame
     // the plans a bot's standing order can be (BotBrain.Plan)
     private const int PlanNone = -1, PlanAttack = 0, PlanGoto = 1, PlanRace = 2, PlanSit = 3, PlanFollow = 4;
 
+    /// <summary>
+    /// I26: a bot's Phantom under pilot flight takes off and fights at a height (<see cref="BotPilot"/>), over the AI's controls;
+    /// what it attacks is its standing order's target. A person's aircraft is left alone.
+    /// </summary>
+    private void FlyBotPhantom(Vehicle v)
+    {
+        if (!_botCars.Contains(v)) return;
+        Vector3? target = null;
+        foreach (var p in Players)
+            if (p.Car == v) { if (p.Brain?.Target is { } t && t.Vehicle is { } tv && !Damage.DamageModel.IsDead(tv)) target = t.Position; break; }
+        BotPilot.Fly(v, World.Ground, target);
+    }
+
     /// <summary>The bots' frame: a dead one asks to come back, a live one gets the order its mode calls for.</summary>
     private void BotsFrame()
     {
+        World.BotPilot ??= FlyBotPhantom;
         foreach (var p in Players)
         {
             if (!p.IsBot) continue;

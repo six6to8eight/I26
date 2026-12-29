@@ -42,6 +42,8 @@ public sealed class OwnMotion
     /// <summary>A helicopter's flight state (veh+0x508: the eased controls, the height it holds, a contact this frame); only a class-9 car has it.</summary>
     public bool IsHeli, HeliTouched;
     public float HeliThrust, HeliSide, HeliHeight;
+    /// <summary>The new flight model's state (HeliState's I26 block, as VehicleSave keeps it), so a flown Phantom predicts as the server flies it.</summary>
+    public byte[]? Pilot;
     public SlowMotion? Slow;
 
     public struct WheelMotion
@@ -135,7 +137,7 @@ public sealed class OwnMotion
             (m.HoldUp, m.HoldDown, m.HoldRight, m.HoldLeft) = (d.State.HoldUp, d.State.HoldDown, d.State.HoldRight, d.State.HoldLeft);
             m.KeysStale = d.Generation != v.NetGeneration;
         }
-        if (v.Heli is { } h) (m.IsHeli, m.HeliThrust, m.HeliSide, m.HeliHeight, m.HeliTouched) = (true, h.Thrust, h.Side, h.Height, h.Touched);
+        if (v.Heli is { } h) { (m.IsHeli, m.HeliThrust, m.HeliSide, m.HeliHeight, m.HeliTouched) = (true, h.Thrust, h.Side, h.Height, h.Touched); m.Pilot = PilotState.Capture(h); }
         if (slow) m.Slow = SlowMotion.Capture(v);
         return m;
     }
@@ -168,7 +170,7 @@ public sealed class OwnMotion
         // the step sets the front pair's angle from the steer before it reads it; the drawn wheels want it now
         v.FrontRight.SteerAngle = v.FrontLeft.SteerAngle = Steer * -MathF.PI / 4;
         (Slow ?? slow)?.ApplyTo(v);
-        if (IsHeli && v.Heli is { } h) (h.Thrust, h.Side, h.Height, h.Touched) = (HeliThrust, HeliSide, HeliHeight, HeliTouched);
+        if (IsHeli && v.Heli is { } h) { (h.Thrust, h.Side, h.Height, h.Touched) = (HeliThrust, HeliSide, HeliHeight, HeliTouched); if (Pilot is not null) PilotState.Apply(h, Pilot); }
         if (d is not null)
         {
             (d.State.HoldUp, d.State.HoldDown, d.State.HoldRight, d.State.HoldLeft) = (HoldUp, HoldDown, HoldRight, HoldLeft);
@@ -206,7 +208,7 @@ public sealed class OwnMotion
             w.F64(x.Y1); w.F64(x.Y2);
         }
         w.F32(HoldUp); w.F32(HoldDown); w.F32(HoldRight); w.F32(HoldLeft);
-        if (IsHeli) { w.F32(HeliThrust); w.F32(HeliSide); w.F32(HeliHeight); w.U8((byte)(HeliTouched ? 1 : 0)); }
+        if (IsHeli) { w.F32(HeliThrust); w.F32(HeliSide); w.F32(HeliHeight); w.U8((byte)(HeliTouched ? 1 : 0)); var p = Pilot ?? []; w.U8((byte)p.Length); w.Bytes(p); }
         Slow?.Write(w);
     }
 
@@ -249,7 +251,13 @@ public sealed class OwnMotion
             m.Wheels[i] = x;
         }
         (m.HoldUp, m.HoldDown, m.HoldRight, m.HoldLeft) = (r.F32(), r.F32(), r.F32(), r.F32());
-        if ((bits & 64) != 0) (m.IsHeli, m.HeliThrust, m.HeliSide, m.HeliHeight, m.HeliTouched) = (true, r.F32(), r.F32(), r.F32(), (r.U8() & 1) != 0);
+        if ((bits & 64) != 0)
+        {
+            (m.IsHeli, m.HeliThrust, m.HeliSide, m.HeliHeight, m.HeliTouched) = (true, r.F32(), r.F32(), r.F32(), (r.U8() & 1) != 0);
+            int pn = r.U8();
+            if (pn != 0 && pn != PilotState.Size) throw new WireException($"pilot state of {pn} bytes");
+            m.Pilot = pn == 0 ? null : r.Bytes(pn).ToArray();
+        }
         if ((bits & 32) != 0) m.Slow = SlowMotion.Read(ref r);
         return m;
     }
