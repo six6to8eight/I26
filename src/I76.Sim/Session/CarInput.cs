@@ -45,6 +45,11 @@ public enum CarButtons : uint
     FlightLevel = 1 << 21,
     /// <summary>Enhanced Flight: <see cref="CarInput.AimYaw"/> and <see cref="CarInput.AimPitch"/> hold a mouse aim the plane chases.</summary>
     FlightAim = 1 << 22,
+    /// <summary>
+    /// I26 Dual Stick (Phantom Controls, docs/pilot-flight.md "Dual Stick"): the four-axis layout. In the air the analog
+    /// <see cref="CarInput.Steer"/> is the rudder; the bank is held when the roll is let go (no auto-level) and a bank alone turns.
+    /// </summary>
+    FlightYaw = 1 << 23,
 }
 
 /// <summary>One-off commands, each applied once at the start of the tick it is sent with.</summary>

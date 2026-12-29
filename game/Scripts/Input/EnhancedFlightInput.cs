@@ -1,20 +1,24 @@
 using Godot;
+using I76.Formats.Input;
 using I76.Sim.Session;
 using I76.Sim.Vehicles;
 
 namespace I76.Game;
 
 /// <summary>
-/// I26: Play Options' Enhanced Flight for the Phantom (docs/pilot-flight.md "Enhanced flight (arcade)"): the mouse aim, the pad's
-/// pitch and roll and the keys' pitch, written into the tick's <see cref="CarInput"/> (<see cref="CarButtons.Flight"/>). The sim flies
-/// it (PilotFlight.Free); this only samples. Part of the new flight model (<see cref="FlightModel"/>), network games too.
+/// I26: Play Options' Phantom Controls for the Phantom under the new flight model (docs/pilot-flight.md): Enhanced's mouse aim, the
+/// pad's pitch and roll and the keys' pitch, or Dual Stick's four axes on a game pad, written into the tick's <see cref="CarInput"/>
+/// (<see cref="CarButtons.Flight"/>). The sim flies it (PilotFlight.Free); this only samples. Network games carry it too
+/// (docs/pilot-flight.md "Network games"). Standard sends none of it: the height hold.
 /// </summary>
 public static class EnhancedFlightInput
 {
-    /// <summary>Play Options (shell.cfg [port] enhanced_flight, flight_invert, flight_assists).</summary>
-    public static bool Enabled, Invert, Assists = true;
-    /// <summary>The session flies the new flight model (SimWorld.PilotFlight, set by the driver each tick): without it nothing here applies.</summary>
-    public static bool FlightModel;
+    /// <summary>Play Options (shell.cfg [port] flight_controls, flight_swap_sticks, flight_invert, flight_assists).</summary>
+    public static PhantomControls Mode;
+    public static bool SwapSticks, Invert, Assists = true;
+
+    /// <summary>The free flight (Enhanced or Dual Stick) is chosen.</summary>
+    public static bool Enabled => Mode != PhantomControls.Standard;
 
     /// <summary>The aim's world heading and pitch (rad, the sim's axes: heading 0 along +z, toward +x).</summary>
     public static float AimYaw, AimPitch;
@@ -28,50 +32,35 @@ public static class EnhancedFlightInput
     private static Vehicle? _car;
     private static bool _seeded;
 
-    /// <summary>The car flown this way now: the local player's living Phantom with the option on.</summary>
+    /// <summary>The car flown this way now: the local player's living Phantom with the free flight chosen.</summary>
     public static bool ActiveFor(Vehicle? car) => Enabled && FlightModel && car is { Heli: not null } c && PilotFlight.KindOf(c) == PilotFlight.Craft.Phantom
         && (c.Flags & VehicleFlags.Dead) == 0 && (c.Flags & HeliStep.Falling) == 0;
 
-    /// <summary>Set each tick by the driver: the mouse aims (Main routes the motion here) while this holds.</summary>
+    /// <summary>Set each tick by the driver: the free flight flies the player's Phantom.</summary>
     public static bool Active { get; private set; }
+    /// <summary>Set each tick by the driver: Dual Stick flies it (chosen, and a standard pad in: without one it flies as Enhanced).</summary>
+    public static bool DualStick { get; private set; }
+    /// <summary>The mouse aims (Main routes the motion here): Enhanced. In Dual Stick the mouse is the camera's, as in a car.</summary>
+    public static bool MouseAims => Active && !DualStick;
 
-    /// <summary>The car is a Phantom.</summary>
+    /// <summary>The player's car is a Phantom.</summary>
     public static bool IsPhantom(Vehicle? car) => car is { Heli: not null } c && PilotFlight.KindOf(c) == PilotFlight.Craft.Phantom;
 
     /// <summary>
-    /// A Phantom in a mission played by the new flight model: it gets the jet's cockpit, sound and effects, and no horn (the horn key
-    /// switches Enhanced Flight). With the setting off every Phantom is the original's.
+    /// The session flies the new flight model (SimWorld.PilotFlight: Play Options' Flight Model, a network game's the host's), set as a
+    /// mission loads and by the driver each frame. Off, the Phantom is the original's, horn included.
     /// </summary>
+    public static bool FlightModel { get; set; }
+
+    /// <summary>A Phantom under the new flight model: it has no horn (the player's, another player's, the AI's or a dead pilot's stuck horn).</summary>
     public static bool NewPhantom(Vehicle? car) => FlightModel && IsPhantom(car);
 
-    /// <summary>When the mode last changed (Time.GetTicksMsec) and what to it, for the HUD's short notice.</summary>
-    public static ulong ChangedAt;
-
     /// <summary>
-    /// The horn key in a Phantom (I26): Enhanced Flight on or off, kept with the settings (Play Options' row) and in force from the
-    /// next tick. In the air the sim hands over either way (docs/pilot-flight.md).
+    /// The control hint's layout (Hud): what flies the Phantom now, and when that last changed (Time.GetTicksMsec), so the HUD shows it
+    /// for a few seconds as the Phantom first flies this way and whenever the choice, the stick swap or the pad changes.
     /// </summary>
-    public static void Toggle()
-    {
-        var s = I76.Game.Shell.ShellSettings.Load();
-        s.EnhancedFlight = !Enabled;
-        s.Save();
-        s.ApplyFlight();
-        ChangedAt = Time.GetTicksMsec();
-    }
-
-    private static float _padHorn;
-    private static bool _padHornDone;
-
-    /// <summary>
-    /// The pad's horn (L3, which levels the wings in Enhanced Flight) switches the mode only held for a second; once a frame.
-    /// </summary>
-    public static void PadHold(bool held, float dt)
-    {
-        if (!held) { _padHorn = 0; _padHornDone = false; return; }
-        _padHorn += dt;
-        if (_padHorn >= 1f && !_padHornDone) { _padHornDone = true; Toggle(); }
-    }
+    public static ulong LayoutChangedAt { get; private set; }
+    private static (bool Active, bool Dual, bool Swap, bool WantsDual, bool Invert) _layout;
 
     /// <summary>A mouse motion while the aim has the mouse: the aim turns (screen right is the heading's +, up the pitch's +).</summary>
     public static void Mouse(Vector2 relative)
@@ -82,10 +71,10 @@ public static class EnhancedFlightInput
         MouseAiming = true;
     }
 
-    /// <summary>The free look's key or button this frame (C, the middle mouse button); a release snaps the view back.</summary>
+    /// <summary>The free look's key or button this frame (C, the middle mouse button); a release snaps the view back. Enhanced only.</summary>
     public static void PollFreeLook()
     {
-        bool held = Active && (Input.IsPhysicalKeyPressed(Key.C) || Input.IsMouseButtonPressed(MouseButton.Middle));
+        bool held = MouseAims && (Input.IsPhysicalKeyPressed(Key.C) || Input.IsMouseButtonPressed(MouseButton.Middle));
         if (FreeLook && !held) SnapEpoch++;
         FreeLook = held;
     }
@@ -94,10 +83,15 @@ public static class EnhancedFlightInput
     public static void Apply(ref CarInput input, Vehicle? car)
     {
         Active = ActiveFor(car);
-        if (!Active) { _seeded = false; MouseAiming = false; _car = null; return; }
+        var pad = Active && Mode == PhantomControls.DualStick ? Controls.FlightPad : null;
+        DualStick = pad is not null;
+        Controls.SticksClaimed = DualStick;
+        NoteLayout();
+        if (!Active) { _seeded = false; MouseAiming = false; FreeLook = false; _car = null; return; }
         var c = car!;
-        var h = c.Heli!;
         if (!_seeded || _car != c) { Seed(c); _seeded = true; _car = c; }
+        bool flying = (c.Flags & HeliStep.Landed) == 0;
+        if (pad is { } p) { ApplyDualStick(ref input, c, p, flying); return; }
         float inv = Invert ? -1 : 1;
         // the keys: the climb keys pitch (Climb nose up; inverted, down); the steer keys roll (and still steer on the ground)
         float pitch = ((input.Buttons & CarButtons.Climb) != 0 ? 1 : 0) - ((input.Buttons & CarButtons.Descend) != 0 ? 1 : 0);
@@ -110,7 +104,6 @@ public static class EnhancedFlightInput
         if (MathF.Abs(sy) > dead) pitch = Mathf.Clamp(pitch + sy * inv, -1, 1);
         if (MathF.Abs(sx) > dead) roll = Mathf.Clamp(roll - sx, -1, 1);
         if (MathF.Abs(sx) > 0.2f || MathF.Abs(sy) > 0.2f) MouseAiming = false;
-        bool flying = (c.Flags & HeliStep.Landed) == 0;
         if (l3) { input.Buttons |= CarButtons.FlightLevel; input.Buttons &= ~CarButtons.Horn; }
         // a direct input carries the aim with the nose, so letting go flies on straight rather than back to where the aim was
         if (MathF.Abs(pitch) > 0.05f || MathF.Abs(roll) > 0.05f || !flying) FollowNose(c, keepPitch: !flying);
@@ -121,7 +114,55 @@ public static class EnhancedFlightInput
         input.Roll = flying ? (short)Mathf.Clamp(roll * 32767f, -32767, 32767) : (short)0;
         input.AimYaw = CarInput.AimUnits(AimYaw);
         input.AimPitch = CarInput.AimUnits(AimPitch);
-        _ = h;
+    }
+
+    /// <summary>
+    /// Dual Stick (docs/pilot-flight.md "Dual Stick"): the pad's four axes and RT. The sticks own the flight: the keyboard's driving and
+    /// climb keys are dropped (controller only), no mouse aim, no stick-click wings level. The throttle stick goes out as the analog
+    /// throttle (in the air a rate on the commanded airspeed: centred holds it; on the wheels thrust and brake, as the triggers were),
+    /// the rudder as the analog steer (in the air the yaw, on the wheels the nosewheel).
+    /// </summary>
+    private static void ApplyDualStick(ref CarInput input, Vehicle c, PadRaw pad, bool flying)
+    {
+        var a = DualStickFlight.Map(pad, SwapSticks, Invert);
+        MouseAiming = false;
+        FreeLook = false;
+        FollowNose(c, keepPitch: !flying);
+        input.Buttons &= ~(CarButtons.ThrottleUp | CarButtons.ThrottleDown | CarButtons.SteerLeft | CarButtons.SteerRight
+            | CarButtons.Climb | CarButtons.Descend | CarButtons.FlightLevel | CarButtons.FlightAim);
+        input.Buttons |= CarButtons.Analog | CarButtons.Flight | CarButtons.FlightYaw;
+        if (Assists) input.Buttons |= CarButtons.FlightAssist;
+        // RT: the fire key's, both thumbs staying on the sticks (RB and A still fire as the preset has them)
+        if (a.Fire) input.Buttons |= CarButtons.Fire;
+        // the wire's signs: steer and roll + left, pitch + nose up, throttle + more
+        input.Throttle = (short)Mathf.Clamp(a.Throttle * 32767f, -32767, 32767);
+        input.Steer = (short)Mathf.Clamp(-a.Yaw * 32767f, -32767, 32767);
+        input.Pitch = (short)Mathf.Clamp(a.Pitch * 32767f, -32767, 32767);
+        input.Roll = flying ? (short)Mathf.Clamp(-a.Roll * 32767f, -32767, 32767) : (short)0;
+        input.AimYaw = CarInput.AimUnits(AimYaw);
+        input.AimPitch = CarInput.AimUnits(AimPitch);
+    }
+
+    private static void NoteLayout()
+    {
+        var now = (Active, DualStick, SwapSticks, Mode == PhantomControls.DualStick, Invert);
+        if (now == _layout) return;
+        _layout = now;
+        if (Active) LayoutChangedAt = Time.GetTicksMsec();
+    }
+
+    /// <summary>The control hint's lines for the layout flying now (Hud), or none.</summary>
+    public static string[] HintLines()
+    {
+        if (!Active) return [];
+        string pitch = Invert ? "PITCH (INVERTED)" : "PITCH";
+        if (DualStick)
+            return SwapSticks
+                ? ["DUAL STICK (SWAPPED)", $"LEFT STICK: {pitch} / ROLL    RIGHT STICK: THROTTLE / YAW    RT: FIRE"]
+                : ["DUAL STICK", $"LEFT STICK: THROTTLE / YAW    RIGHT STICK: {pitch} / ROLL    RT: FIRE"];
+        if (Mode == PhantomControls.DualStick)
+            return ["DUAL STICK NEEDS A CONTROLLER", "FLYING ENHANCED: MOUSE AIMS, KEYS PITCH AND ROLL"];
+        return ["ENHANCED", "MOUSE AIMS    KEYS OR LEFT STICK: PITCH / ROLL"];
     }
 
     /// <summary>The aim onto the nose (a new car, a respawn, the option turned on).</summary>

@@ -222,7 +222,8 @@ public sealed class PlayOptionsScreen : ScrollingOverlayScreen
     private I76.Formats.Input.RumbleMode _savedRumble;
     private int _savedRumbleStrength;
     private bool _savedSteering;
-    private bool _savedFlight, _savedFlightInvert, _savedFlightAssists, _savedSight, _savedFlightModel;
+    private I76.Formats.Input.PhantomControls _savedFlight;
+    private bool _savedFlightSwap, _savedFlightInvert, _savedFlightAssists, _savedSight, _savedFlightModel;
     private bool _savedAutoReverse, _savedModern, _savedForce, _savedCheckpoints, _savedHidden, _savedTurrets, _savedCb, _savedUpdate, _savedCrosshair, _savedBriefing, _savedTurrets1997, _savedSkipIntro, _savedSmooth;
     private int _savedRate, _savedDownloads, _savedHudTop, _savedHudBottom;
     private I76.Sim.Views.ChaseHudPosition _savedHudPosition;
@@ -259,14 +260,17 @@ public sealed class PlayOptionsScreen : ScrollingOverlayScreen
         "Hidden Wpns & Cars", "Modern Physics", "Simulation Rate", "Checkpoints", "Force Feedback", "Auto Reverse", "Map Downloads",
         "Unlim. Turrets", "CB Voice", "Check for Updates", "Chase Crosshair", "Rumble", "Rumble Strength", "Load During Briefing",
         "Turrets", "Keyboard Steering Assist", SkipIntroRow, HudPositionRow, HudTopPartRow, HudBottomPartRow, SmoothTerrainRow,
-        FlightModelRow, EnhancedFlightRow, FlightInvertRow, FlightAssistsRow, PhantomSightRow,
+        FlightModelRow, PhantomControlsRow, FlightSwapRow, FlightInvertRow, FlightAssistsRow, PhantomSightRow,
     ];
     /// <summary>I26: the flight model, New (the Phantom's, docs/pilot-flight.md) or Original (<see cref="ShellSettings.FlightModel"/>), from the next mission start.</summary>
     public const string FlightModelRow = "Flight Model";
     /// <summary>I26: the Phantom's cockpit gunsight, period or modern (<see cref="ShellSettings.PhantomSightModern"/>).</summary>
     public const string PhantomSightRow = "Phantom Sight";
-    /// <summary>I26: the Phantom's Enhanced Flight rows (<see cref="ShellSettings.EnhancedFlight"/>; docs/pilot-flight.md).</summary>
-    public const string EnhancedFlightRow = "Enhanced Flight", FlightInvertRow = "Flight Invert Pitch", FlightAssistsRow = "Flight Assists";
+    /// <summary>
+    /// I26: the Phantom's control rows (docs/pilot-flight.md): Phantom Controls, Standard / Enhanced / Dual Stick
+    /// (<see cref="ShellSettings.FlightControls"/>), Dual Stick's Swap Flight Sticks, and the free flight's pitch inversion and assists.
+    /// </summary>
+    public const string PhantomControlsRow = "Phantom Controls", FlightSwapRow = "Swap Flight Sticks", FlightInvertRow = "Flight Invert Pitch", FlightAssistsRow = "Flight Assists";
     /// <summary>
     /// The port's Smooth Terrain row (<see cref="ShellSettings.SmoothTerrain"/>): smoother cliffs and ground, and the cars drive on them:
     /// the modern look draws the smoothed terrain and the cars drive and collide on it instead of the original's stepped heightfield
@@ -291,7 +295,7 @@ public sealed class PlayOptionsScreen : ScrollingOverlayScreen
         var s = Shell.Settings;
         _savedFlags = s.PlayOptions;
         _savedAutoReverse = s.AutoReverse;
-        (_savedFlight, _savedFlightInvert, _savedFlightAssists) = (s.EnhancedFlight, s.FlightInvert, s.FlightAssists);
+        (_savedFlight, _savedFlightSwap, _savedFlightInvert, _savedFlightAssists) = (s.FlightControls, s.FlightSwapSticks, s.FlightInvert, s.FlightAssists);
         _savedFlightModel = s.FlightModel;
         _savedSight = s.PhantomSightModern;
         _savedModern = s.ModernPhysics;
@@ -387,12 +391,14 @@ public sealed class PlayOptionsScreen : ScrollingOverlayScreen
         Toggle(PortRows[20], () => s.SmoothTerrain, () => s.SmoothTerrain = !s.SmoothTerrain);
         // Flight Model: the new one (the Phantom's) or the original's for every aircraft, from the next mission start
         Step(PortRows[21], () => s.FlightModel = !s.FlightModel, () => s.FlightModel ? "New" : "Original");
-        // Enhanced Flight: the Phantom's arcade free flight, its pitch the other way, its assists
-        Toggle(PortRows[22], () => s.EnhancedFlight, () => { s.EnhancedFlight = !s.EnhancedFlight; s.ApplyFlight(); });
-        Toggle(PortRows[23], () => s.FlightInvert, () => { s.FlightInvert = !s.FlightInvert; s.ApplyFlight(); });
-        Toggle(PortRows[24], () => s.FlightAssists, () => { s.FlightAssists = !s.FlightAssists; s.ApplyFlight(); });
+        // Phantom Controls: Standard (the height hold), Enhanced (free flight, mouse aim) or Dual Stick (free flight on a pad's two
+        // sticks); Dual Stick's stick swap; the free flight's pitch the other way and its assists
+        Step(PortRows[22], () => { s.FlightControls = I76.Formats.Input.DualStickFlight.Next(s.FlightControls); s.ApplyFlight(); }, () => I76.Formats.Input.DualStickFlight.Name(s.FlightControls));
+        Toggle(PortRows[23], () => s.FlightSwapSticks, () => { s.FlightSwapSticks = !s.FlightSwapSticks; s.ApplyFlight(); });
+        Toggle(PortRows[24], () => s.FlightInvert, () => { s.FlightInvert = !s.FlightInvert; s.ApplyFlight(); });
+        Toggle(PortRows[25], () => s.FlightAssists, () => { s.FlightAssists = !s.FlightAssists; s.ApplyFlight(); });
         // Phantom Sight: the F-4's own optical sight, or with modern symbols added; in play at once
-        Step(PortRows[25], () => { s.PhantomSightModern = !s.PhantomSightModern; I76.Game.Ui.PhantomSight.Modern = s.PhantomSightModern; }, () => s.PhantomSightModern ? "Modern" : "Period");
+        Step(PortRows[26], () => { s.PhantomSightModern = !s.PhantomSightModern; I76.Game.Ui.PhantomSight.Modern = s.PhantomSightModern; }, () => s.PhantomSightModern ? "Modern" : "Period");
         Add(350, 438, "Done", Done, Small);
         Add(402, 438, "Cancel", Cancel, Small);
     }
@@ -437,7 +443,7 @@ public sealed class PlayOptionsScreen : ScrollingOverlayScreen
         s.CbVoice = _savedCb; s.UpdateCheck = _savedUpdate; s.ChaseCrosshair = _savedCrosshair; s.RumbleMode = _savedRumble; s.RumbleStrength = _savedRumbleStrength; s.BriefingWhileLoading = _savedBriefing; s.Turrets1997 = _savedTurrets1997; s.SkipIntro = _savedSkipIntro; s.SmoothTerrain = _savedSmooth;
         s.HudTopRow = _savedHudTop; s.HudBottomRow = _savedHudBottom; s.HudPosition = _savedHudPosition;
         I76.Game.Sim.SimDriver.AssistedSteering = s.AssistedSteering = _savedSteering;
-        (s.EnhancedFlight, s.FlightInvert, s.FlightAssists) = (_savedFlight, _savedFlightInvert, _savedFlightAssists); s.ApplyFlight();
+        (s.FlightControls, s.FlightSwapSticks, s.FlightInvert, s.FlightAssists) = (_savedFlight, _savedFlightSwap, _savedFlightInvert, _savedFlightAssists); s.ApplyFlight();
         s.FlightModel = _savedFlightModel;
         I76.Game.Ui.PhantomSight.Modern = s.PhantomSightModern = _savedSight;
         s.PlayOptions = _savedFlags; s.AutoReverse = _savedAutoReverse; s.ModernPhysics = _savedModern; s.ForceFeedback = _savedForce; s.Checkpoints = _savedCheckpoints;

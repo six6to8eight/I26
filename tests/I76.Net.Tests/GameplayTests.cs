@@ -251,6 +251,96 @@ public class GameplayTests(Xunit.Abstractions.ITestOutputHelper output)
     }
 
     /// <summary>
+    /// Dual Stick (docs/pilot-flight.md "Dual Stick") online: the four axes go out as the analog throttle and steer, the pitch
+    /// and roll, with <see cref="CarButtons.FlightYaw"/>; the server's input check lets the bit through and flies it, and the client's
+    /// prediction is the server's at every acked tick. The normal path in the air: the throttle set and let go, a yaw at that throttle,
+    /// a bank let go, a pull through the banked turn with RT firing.
+    /// </summary>
+    [Fact]
+    public void DualStickIsFlownPredictedAndFiresOnline()
+    {
+        if (Nitro is not { } install) return;
+        const string arena = "N35.RAC";
+        var host = new MeleeHost(new ServerOptions { Install = install, Arena = arena, Seed = 7, AllowHidden = true, FlightModel = true });
+        Assert.True(host.Setup.World.PilotFlight);
+        var seat = host.Join("a", "vuphant1.vcf", 0);
+        var jet = seat.Player.Car;
+        jet.Armory = Gun();
+        // in the air at 100 m/s, 300 m over the spawn, before the first tick (N35's ground from the spawn is no runway: the take-off
+        // on the sticks is EnhancedFlightTests.DualStickTakesOffOnTheThrottleStickAndAPull, on flat ground)
+        var p0 = jet.Pos.ToVector3();
+        var f0 = System.Numerics.Vector3.Normalize(new System.Numerics.Vector3(jet.Rot.Forward.X, 0, jet.Rot.Forward.Z));
+        jet.Pos = I76.Sim.Math.Double3.From(new System.Numerics.Vector3(p0.X, p0.Y + 300f, p0.Z));
+        jet.Vel = f0 * 100f;
+        jet.Rot = HeliStep.Basis(System.Numerics.Vector3.UnitY, f0);
+        jet.Flags = (jet.Flags & ~HeliStep.Landed) | VehicleFlags.EngineOn;
+        jet.Heli!.Air = 100f;
+        var mirror = new ClientWorld(NitroMirror(arena, install), host.AcceptFor(seat));
+        var client = new MeleeClient();
+        var predictor = new OwnCarPredictor(mirror, client);
+        var late = new Queue<Snapshot>();
+        bool sawYawBit = false;
+        uint airborneAt = 0;
+        int shots = 0, shotsInTurn = 0;
+        float airSet = 0, heldAir = 0;
+        for (uint t = 1; t <= 1100; t++)
+        {
+            var h = jet.Heli!;
+            uint a = airborneAt == 0 ? 0 : t - airborneAt;   // ticks since lift-off
+            float thr = 0, yaw = 0, pitch = 0, roll = 0;
+            bool fire = false;
+            if (airborneAt == 0) { thr = 1; pitch = jet.Vel.Length() > 58 ? 0.7f : 0; }   // roll, then rotate
+            else if (a < 60) pitch = 0.4f;                    // climb away
+            else if (a < 80) thr = 1;                         // set the power...
+            else if (a < 160) { }                             // ...and let go
+            else if (a < 220) yaw = 1;                        // yaw right at that throttle
+            else if (a < 225) roll = -1;                      // bank left ~45°...
+            else if (a < 260) { }                             // ...let go: held
+            else if (a < 320) { pitch = 1; fire = true; }     // pull through the banked turn, firing
+            if (a == 80) airSet = h!.Air;
+            if (a == 159) heldAir = h!.Air;
+            // the wire's signs: steer and roll + left
+            var input = new CarInput
+            {
+                Buttons = CarButtons.Analog | CarButtons.Flight | CarButtons.FlightYaw | CarButtons.FlightAssist | (fire ? CarButtons.Fire : 0),
+                Throttle = (short)(thr * 32767), Steer = (short)(-yaw * 32767), Pitch = (short)(pitch * 32767), Roll = (short)(-roll * 32767),
+            };
+            seat.Inputs.Add(new InputMessage(t, [input]));
+            host.Step();
+            if (airborneAt == 0 && (jet.Flags & HeliStep.Landed) == 0 && jet.Vel.Length() > 50) airborneAt = t;
+            int n = host.TakeEvents().OfType<ShotEvent>().Count();
+            shots += n;
+            if (a is >= 260 and < 320) shotsInTurn += n;
+            sawYawBit |= (jet.Heli!.Free & PilotFlight.FreeYaw) != 0;
+            predictor.Step(t, input);
+            late.Enqueue(PredictionTests.Through(host, seat));
+            while (late.Count > 6) { client.Inject(late.Dequeue()); predictor.Reconcile(); }
+            if (airborneAt != 0 && a >= 330) break;
+        }
+        output.WriteLine($"airborne at tick {airborneAt}; {predictor.Compared} compared, {predictor.Inexact} not exact, max {predictor.MaxError:0.000} m; air set {airSet:0.0}, held {heldAir:0.0}; shots {shots}, in the turn {shotsInTurn}; flags {jet.Flags}");
+        Assert.True(sawYawBit, "the server's input check took FlightYaw off");
+        Assert.True(airborneAt > 0, "no take-off on the throttle stick and a pull");
+        Assert.True((jet.Flags & VehicleFlags.Dead) == 0, "crashed");
+        Assert.True(airSet > 0 && airSet == heldAir, $"the power set {airSet} did not hold ({heldAir}) with the stick centred");
+        Assert.True(shotsInTurn > 0, "RT fired nothing through the banked pull");
+        Assert.Equal(0, predictor.Inexact);
+    }
+
+    /// <summary>A light gun on a hardpoint, plenty of rounds: a stock Phantom is unarmed.</summary>
+    private static I76.Sim.Weapons.Armory Gun()
+    {
+        var w = new I76.Sim.Weapons.Weapon
+        {
+            Def = I76.Sim.Weapons.Armory.HandgunDef(1) with { Ammo = 500 },
+            Hardpoint = new I76.Formats.Bwd2.Hardpoint("hp", 0, 1, 1, new I76.Formats.Bwd2.Transform([1, 0, 0, 0, 1, 0, 0, 0, 1], [0, 0, 4])),
+            Style = 1, MountKind = 1, BaseRot = I76.Sim.Math.Rows.Identity, Hp = 300, MaxHp = 300, Damage = 900, Ammo = 500,
+        };
+        var a = new I76.Sim.Weapons.Armory();
+        a.Weapons.Add(w); a.LoadOrder.Add(w); a.Selected = 0;
+        return a;
+    }
+
+    /// <summary>
     /// A network car has its driver's .45s (the arms its cockpit model has, as the game fits them offline), and they fire
     /// the original's way: only with the cockpit view and the arm raised to its window, the fire key then working that
     /// arm's gun and not the hardpoints.
