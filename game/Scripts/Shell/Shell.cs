@@ -1323,8 +1323,8 @@ public sealed class ShellSettings
     public static I76.Formats.Input.PhantomControls ControlsFrom(string? stored, bool legacyEnhanced) =>
         I76.Formats.Input.DualStickFlight.Parse(stored) ?? (legacyEnhanced ? I76.Formats.Input.PhantomControls.Enhanced : I76.Formats.Input.PhantomControls.Standard);
     /// <summary>
-    /// I26: Play Options' Swap Flight Sticks (shell.cfg [port] flight_swap_sticks, written only when on): Dual Stick's pitch and roll on the
-    /// left stick, throttle and yaw on the right. No version step: absent, off.
+    /// I26: Play Options' Swap Flight Sticks (shell.cfg [port] flight_swap_sticks, written only when on): Dual Stick's roll (and the camera's
+    /// pitch) on the left stick, yaw and pitch on the right; the triggers stay the throttle and brake. No version step: absent, off.
     /// </summary>
     public bool FlightSwapSticks { get; set; }
     /// <summary>The Phantom Controls rows to the input (EnhancedFlightInput), as they load and as the rows change.</summary>

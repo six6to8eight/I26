@@ -414,13 +414,17 @@ public static class Controls
     {
         Refresh();
         _ = Table;
-        _axes.Update(Pads, TermDown, SticksClaimed ? DualStickFlight.Claims : null);
+        _axes.Update(Pads, TermDown, SticksClaimed ? (EnhancedFlightInput.SwapSticks ? RouteSwapped : RouteDefault) : null);
     }
 
+    private static readonly Func<int, string, bool, string?> RouteDefault = (d, ch, drive) => DualStickFlight.Route(d, ch, drive, swap: false),
+        RouteSwapped = (d, ch, drive) => DualStickFlight.Route(d, ch, drive, swap: true);
+
     /// <summary>
-    /// I26 Dual Stick flies (EnhancedFlightInput): the first pad's sticks and triggers are its own, so the camera rows and the throttle and
-    /// steer rows read nothing from them (<see cref="DualStickFlight.Claims"/>). Renewed every sim tick it flies; it lapses by itself a
-    /// quarter of a second after the last (the mission over, the game paused), so a menu never finds the sticks still taken.
+    /// I26 Dual Stick flies (EnhancedFlightInput): the first pad's sticks and triggers are its own, so the throttle and steer rows and the
+    /// camera's yaw read nothing from them; the camera's pitch keeps the roll stick's Y (<see cref="DualStickFlight.Route"/>). Renewed every
+    /// sim tick it flies; it lapses by itself a quarter of a second after the last (the mission over, the game paused), so a menu never
+    /// finds the sticks still taken.
     /// </summary>
     public static bool SticksClaimed
     {

@@ -337,22 +337,28 @@ public sealed class AxisControls
 
     /// <summary>
     /// One frame: each live control whose chord holds writes its sink (a plain row only if its value changed). <paramref name="down"/> says
-    /// whether a non-stick term's input is held. A channel <paramref name="claimed"/> says is taken (I26 Dual Stick's sticks) feeds no row:
-    /// a plain row it fed reads centred, and takes the stick's position again once the claim ends.
+    /// whether a non-stick term's input is held. <paramref name="route"/> (I26 Dual Stick's sticks: device, channel, a throttle or steer
+    /// row) gives the channel a control reads instead, or null for one that is taken: a taken channel feeds no row, a plain row it fed
+    /// reads centred and takes the stick's position again once the claim ends.
     /// </summary>
-    public void Update(JoystickBank bank, Func<InputTerm, bool> down, Func<int, string, bool>? claimed = null)
+    public void Update(JoystickBank bank, Func<InputTerm, bool> down, Func<int, string, bool, string?>? route = null)
     {
         _pos[YawRow] = _pos[PitchRow] = 0;
         foreach (var c in _controls)
         {
             if (!bank.HasAnalog(c.Device, c.Channel)) continue;          // a dead device or channel: the block is not there
-            if (claimed?.Invoke(c.Device, c.Channel) == true)
+            string channel = c.Channel;
+            if (route is not null)
             {
-                if (Drives(c)) { _pos[c.Row] = 0; c.Last = int.MinValue; }
-                continue;
+                if (route(c.Device, c.Channel, Drives(c)) is not { } routed || !bank.HasAnalog(c.Device, routed))
+                {
+                    if (Drives(c)) { _pos[c.Row] = 0; c.Last = int.MinValue; }
+                    continue;
+                }
+                channel = routed;
             }
             if (!InputChord.Holds(c.Chord, bank, down)) continue;
-            int v = c.Direction * bank.Analog(c.Device, c.Channel);
+            int v = c.Direction * bank.Analog(c.Device, channel);
             bool delta = !Drives(c);
             if (v == c.Last && !delta) continue;
             // several controls on one delta row: the one pushed furthest this frame

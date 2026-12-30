@@ -440,7 +440,8 @@ public partial class FlightReticle : Control
     private void Notice()
     {
         ulong at = EnhancedFlightInput.LayoutChangedAt;
-        if (at == 0 || Time.GetTicksMsec() - at > HintMs || !EnhancedFlightInput.NewPhantom(Player())) return;
+        if (at == 0 || Time.GetTicksMsec() - at > HintMs
+            || !EnhancedFlightInput.NewPhantom(Player()) && !EnhancedFlightInput.OriginalDualStick(Player())) return;
         var lines = EnhancedFlightInput.HintLines();
         if (lines.Length == 0) return;
         bool old = Faithful?.Invoke() == true;

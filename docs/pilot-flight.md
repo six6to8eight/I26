@@ -214,7 +214,7 @@ flight_controls`):
 |---|---|---|---|
 | **Standard** (default) | `standard` | the height hold (above) | throttle, steer, the climb keys; any device |
 | **Enhanced** | `enhanced` | the free flight (this section) | mouse aim, the keys or the pad's left stick for pitch and roll |
-| **Dual Stick** | `dualstick` | the free flight, with a rudder and the bank held | a standard game pad's two sticks, four axes ("Dual Stick" below); controller only |
+| **Dual Stick** | `dualstick` | the free flight, with a rudder and the bank held | a standard game pad's triggers (throttle, brake) and two sticks (yaw and pitch, roll; "Dual Stick" below); controller only |
 
 The row replaces Enhanced Flight's old on/off: a file without `flight_controls` takes Enhanced from `enhanced_flight = true`
 (settings version 14), and `enhanced_flight` is still written (on for Enhanced and Dual Stick) for older builds. More rows go
@@ -293,7 +293,7 @@ already 180°/s. A generic stick (no standard layout) flies on its bound rows: i
 **HUD.** In the chase view and the cockpit, both looks: a circle where the mouse aim points (only while the mouse aims),
 a small cross where the nose points, and the flashing PULL UP. The **control hint**: for 5 s after what flies
 the Phantom changes (first flown this way after a spawn, a Play Options change, the stick swap, the pad plugged or pulled) the
-mode and its layout show near the top, e.g. "DUAL STICK" over "LEFT STICK: THROTTLE / YAW  RIGHT STICK: PITCH / ROLL  RT: FIRE",
+mode and its layout show near the top, e.g. "DUAL STICK" over "RT: THROTTLE  LT: BRAKE  LEFT STICK: YAW / PITCH  RIGHT STICK: ROLL",
 "DUAL STICK (SWAPPED)" with the sticks the other way, or "DUAL STICK NEEDS A CONTROLLER" over Enhanced's layout when no pad
 flies it (`EnhancedFlightInput.HintLines`).
 
@@ -306,19 +306,28 @@ with Flight Model on Original its rows have no effect.
 
 ### Dual Stick (controller)
 
-Phantom Controls' third choice flies the free flight on a standard game pad's two sticks, four axes in RC Mode 2's layout
-(Star Wars: Squadrons' Aviator preset), for responsive arcade handling: small corrections and banked turns.
+Phantom Controls' third choice flies the free flight on a standard game pad's triggers and two sticks, laid out as the cars
+drive (the throttle and brake on the triggers, the steer on the left stick), for responsive arcade handling: small corrections and
+banked turns. A first layout put the throttle on the left stick's Y with the rudder on its X (RC Mode 2); a round-gated pad stick
+cannot reach full on both at once (a diagonal is 0.71 of each), where an RC transmitter's gimbal moves in a square, so full rudder
+cost the power. The triggers are their own inputs.
 
 | Input (default) | Swap Flight Sticks | Use |
 |---|---|---|
-| Left stick Y | Right stick Y | throttle: up more, down less, centred holds the setting (in the air a rate on the commanded airspeed, 20 m/s² at full stick; on the wheels thrust while held and the brakes, as the triggers were) |
+| RT / LT | RT / LT | throttle and brake, as in a car: in the air a rate on the commanded airspeed (20 m/s² at full trigger; let go, the setting holds); on the wheels thrust while held and the brakes |
 | Left stick X | Right stick X | rudder: yaw at up to 0.22 rad/s (~13°/s) for fine heading corrections; on the wheels the nosewheel |
-| Right stick Y | Left stick Y | pitch: pulled back nose up, pushed forward nose down (Flight Invert Pitch the other way); pulled from 60 m/s on the runway it rotates |
+| Left stick Y | Right stick Y | pitch: pulled back nose up, pushed forward nose down (Flight Invert Pitch the other way); pulled from 60 m/s on the runway it rotates |
 | Right stick X | Left stick X | roll rate, up to 180°/s; let go, the roll stops that tick and the bank is held |
-| RT | RT | fire (the fire key; RB and A still fire as the preset has them) |
+| Right stick Y | Left stick Y | the camera's pitch (the chase view and the cockpit's free look), as in a car |
+| RB, A | RB, A | fire (the preset's fire buttons) |
 | LB + a stick | LB + a stick | the e-brake maneuvers as before: the roll stick picks the barrel roll, the pitch the Immelmann or split-S, the throttle the loop or the speed brake |
 
-Swap Flight Sticks trades the two pairs whole: pitch and roll on the left stick, throttle and yaw on the right.
+Swap Flight Sticks trades the sticks whole: the roll and the camera's pitch on the left stick, yaw and pitch on the right.
+
+**Under the original's flight model** (Flight Model off) the Phantom flies as the original's helicopter, which takes only the throttle
+(thrust fore and aft) and the steer (side thrust, the nose following the travel): no pitch, roll, strafe or height to fly. Dual Stick
+then flies nothing of its own: the pad keeps the car's controls (RT throttle, LT brake, left stick steer, right stick the camera), and
+the control hint says so ("DUAL STICK: ORIGINAL FLIGHT MODEL", `EnhancedFlightInput.OriginalDualStick`).
 
 **The model.** Enhanced's free flight (`PilotFlight.Free`) with `HeliState.Free`'s `FreeYaw` bit:
 - the analog steer is the rudder in the air: the nose turns about the roof (the path follows it, no sideslip);
@@ -331,17 +340,20 @@ Swap Flight Sticks trades the two pairs whole: pitch and roll on the left stick,
   ~22°/s banked, ~28°/s pulled).
 
 **The sticks** (`I76.Formats.Input.DualStickFlight.Map`). The pad's radial dead zones come first (Controller Options' Left and
-Right Dead Zone, `PadDeadZones`). Then the throttle has a zone of its own across the stick (25% of the travel) and the rudder
-one (12%), so a full rudder held a little off the horizontal leaves the power alone and a throttle push a little off the vertical
-leaves the nose alone; both have the squared response the game's other axes have. Pitch and roll are 30% linear and 70%
-squared: 10% of the stick is ~4% of the rate (~7°/s of roll), half ~33%, full the full rate. RT fires past 30%.
+Right Dead Zone, `PadDeadZones`). Then both sticks are **square-gated** (`DualStickFlight.SquareGate`): the position is stretched
+from the round gate out to the square an RC gimbal moves in (× length / larger axis), so a full diagonal is full on both axes, a
+climbing turn full pitch and full rudder, while along an axis nothing changes. The rudder has a zone of its own across the stick
+(12% of the travel), so a pull a little off the vertical leaves the heading alone, and the squared response the game's other axes
+have. Pitch and roll are 30% linear and 70% squared: 10% of the stick is ~4% of the rate (~7°/s of roll), half ~33%, full the full
+rate. The triggers are RT less LT, squared, as the car's throttle row reads them (both held cancel).
 
-**No double duty.** While Dual Stick flies, the first pad's sticks and triggers are claimed (`DualStickFlight.Claims`,
-`AxisControls.Update`): the camera rows (track_yaw_delta and track_pitch_delta, the preset's right stick) and the throttle and
-steer rows (the preset's triggers and left stick X) read nothing from them, so no flight input turns the view or works an old
-row. The keyboard's driving and climb keys are dropped from the flight's axes, there is no mouse aim (the mouse is the camera's,
-as in a car) and no stick-click wings level. The face buttons, bumpers and D-pad keep their bindings; the stick clicks keep
-theirs (L3 is the horn's, which does nothing in the Phantom; R3 the combat view).
+**No double duty.** While Dual Stick flies, the first pad's sticks and triggers are the flight's (`DualStickFlight.Route`,
+`AxisControls.Update`): the throttle and steer rows (the preset's triggers and left stick X) and the camera's yaw row
+(track_yaw_delta, the preset's right stick X) read nothing from them, so no flight input turns the view or works an old row. The
+camera's pitch row (track_pitch_delta) keeps the roll stick's Y: its own binding, the right stick's, or with the sticks swapped the
+left stick's Y read in its place. The keyboard's driving and climb keys are dropped from the flight's axes, there is no mouse aim
+(the mouse is the camera's, as in a car) and no stick-click wings level. The face buttons, bumpers and D-pad keep their bindings;
+the stick clicks keep theirs (L3 is the horn's, which does nothing in the Phantom; R3 the combat view).
 
 **Controller only.** Dual Stick needs a standard game pad first in the list; a flight stick, a wheel or no pad flies as Enhanced
 (and the control hint says so). The keyboard and mouse were weighed and left out: the layout's point is two self-centring
