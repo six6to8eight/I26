@@ -32,8 +32,17 @@ public static class EnhancedFlightInput
     private static Vehicle? _car;
     private static bool _seeded;
 
-    /// <summary>The car flown this way now: the local player's living Phantom with the free flight chosen.</summary>
-    public static bool ActiveFor(Vehicle? car) => Enabled && FlightModel && car is { Heli: not null } c && PilotFlight.KindOf(c) == PilotFlight.Craft.Phantom
+    /// <summary>
+    /// The car flown this way now: the local player's living Phantom with the free flight chosen, under the new flight model. Under the
+    /// original's (<see cref="FlightModel"/> off: the Phantom flies as a helicopter, throttle and steer only) the pad keeps the car's
+    /// controls (<see cref="OriginalDualStick"/>).
+    /// </summary>
+    public static bool ActiveFor(Vehicle? car) => Enabled && FlightModel && Alive(car);
+
+    /// <summary>Dual Stick chosen while the original's flight model flies the player's Phantom: the triggers, the left stick's steer and the right stick's camera, as in a car.</summary>
+    public static bool OriginalDualStick(Vehicle? car) => Mode == PhantomControls.DualStick && !FlightModel && Alive(car);
+
+    private static bool Alive(Vehicle? car) => car is { Heli: not null } c && PilotFlight.KindOf(c) == PilotFlight.Craft.Phantom
         && (c.Flags & VehicleFlags.Dead) == 0 && (c.Flags & HeliStep.Falling) == 0;
 
     /// <summary>Set each tick by the driver: the free flight flies the player's Phantom.</summary>
@@ -60,7 +69,9 @@ public static class EnhancedFlightInput
     /// for a few seconds as the Phantom first flies this way and whenever the choice, the stick swap or the pad changes.
     /// </summary>
     public static ulong LayoutChangedAt { get; private set; }
-    private static (bool Active, bool Dual, bool Swap, bool WantsDual, bool Invert) _layout;
+    private static (bool Active, bool Dual, bool Swap, bool WantsDual, bool Invert, bool Original) _layout;
+    /// <summary>Set each tick by the driver: <see cref="OriginalDualStick"/> for the player's car.</summary>
+    private static bool _original;
 
     /// <summary>A mouse motion while the aim has the mouse: the aim turns (screen right is the heading's +, up the pitch's +).</summary>
     public static void Mouse(Vector2 relative)
@@ -83,6 +94,7 @@ public static class EnhancedFlightInput
     public static void Apply(ref CarInput input, Vehicle? car)
     {
         Active = ActiveFor(car);
+        _original = OriginalDualStick(car);
         var pad = Active && Mode == PhantomControls.DualStick ? Controls.FlightPad : null;
         DualStick = pad is not null;
         Controls.SticksClaimed = DualStick;
@@ -117,10 +129,10 @@ public static class EnhancedFlightInput
     }
 
     /// <summary>
-    /// Dual Stick (docs/pilot-flight.md "Dual Stick"): the pad's four axes and RT. The sticks own the flight: the keyboard's driving and
-    /// climb keys are dropped (controller only), no mouse aim, no stick-click wings level. The throttle stick goes out as the analog
-    /// throttle (in the air a rate on the commanded airspeed: centred holds it; on the wheels thrust and brake, as the triggers were),
-    /// the rudder as the analog steer (in the air the yaw, on the wheels the nosewheel).
+    /// Dual Stick (docs/pilot-flight.md "Dual Stick"): the pad's triggers and four axes. The pad owns the flight: the keyboard's driving
+    /// and climb keys are dropped (controller only), no mouse aim, no stick-click wings level. The triggers go out as the analog throttle
+    /// (in the air a rate on the commanded airspeed: let go, it holds; on the wheels thrust and brake, as in a car), the rudder as the
+    /// analog steer (in the air the yaw, on the wheels the nosewheel). The fire buttons are the preset's (RB, A).
     /// </summary>
     private static void ApplyDualStick(ref CarInput input, Vehicle c, PadRaw pad, bool flying)
     {
@@ -132,8 +144,6 @@ public static class EnhancedFlightInput
             | CarButtons.Climb | CarButtons.Descend | CarButtons.FlightLevel | CarButtons.FlightAim);
         input.Buttons |= CarButtons.Analog | CarButtons.Flight | CarButtons.FlightYaw;
         if (Assists) input.Buttons |= CarButtons.FlightAssist;
-        // RT: the fire key's, both thumbs staying on the sticks (RB and A still fire as the preset has them)
-        if (a.Fire) input.Buttons |= CarButtons.Fire;
         // the wire's signs: steer and roll + left, pitch + nose up, throttle + more
         input.Throttle = (short)Mathf.Clamp(a.Throttle * 32767f, -32767, 32767);
         input.Steer = (short)Mathf.Clamp(-a.Yaw * 32767f, -32767, 32767);
@@ -145,21 +155,22 @@ public static class EnhancedFlightInput
 
     private static void NoteLayout()
     {
-        var now = (Active, DualStick, SwapSticks, Mode == PhantomControls.DualStick, Invert);
+        var now = (Active, DualStick, SwapSticks, Mode == PhantomControls.DualStick, Invert, _original);
         if (now == _layout) return;
         _layout = now;
-        if (Active) LayoutChangedAt = Time.GetTicksMsec();
+        if (Active || _original) LayoutChangedAt = Time.GetTicksMsec();
     }
 
     /// <summary>The control hint's lines for the layout flying now (Hud), or none.</summary>
     public static string[] HintLines()
     {
+        if (_original) return ["DUAL STICK: ORIGINAL FLIGHT MODEL", "RT: THROTTLE    LT: BRAKE    LEFT STICK: STEER    RIGHT STICK: CAMERA"];
         if (!Active) return [];
         string pitch = Invert ? "PITCH (INVERTED)" : "PITCH";
         if (DualStick)
             return SwapSticks
-                ? ["DUAL STICK (SWAPPED)", $"LEFT STICK: {pitch} / ROLL    RIGHT STICK: THROTTLE / YAW    RT: FIRE"]
-                : ["DUAL STICK", $"LEFT STICK: THROTTLE / YAW    RIGHT STICK: {pitch} / ROLL    RT: FIRE"];
+                ? ["DUAL STICK (SWAPPED)", $"RT: THROTTLE    LT: BRAKE    LEFT STICK: ROLL    RIGHT STICK: YAW / {pitch}"]
+                : ["DUAL STICK", $"RT: THROTTLE    LT: BRAKE    LEFT STICK: YAW / {pitch}    RIGHT STICK: ROLL"];
         if (Mode == PhantomControls.DualStick)
             return ["DUAL STICK NEEDS A CONTROLLER", "FLYING ENHANCED: MOUSE AIMS, KEYS PITCH AND ROLL"];
         return ["ENHANCED", "MOUSE AIMS    KEYS OR LEFT STICK: PITCH / ROLL"];

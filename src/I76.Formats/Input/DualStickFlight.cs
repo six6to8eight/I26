@@ -8,12 +8,12 @@ namespace I76.Formats.Input;
 public enum PhantomControls : byte { Standard, Enhanced, DualStick }
 
 /// <summary>
-/// I26 Dual Stick (docs/pilot-flight.md "Dual Stick"): a standard pad's two sticks as four flight axes in RC Mode 2's layout (Star
-/// Wars: Squadrons' Aviator preset). The throttle stick's Y is the throttle as a rate (up more power, down less, centred holds the
-/// setting: the sim slews the commanded airspeed by it), its X the rudder; the flight stick's Y the pitch (pulled back nose up, pushed
-/// nose down, Flight Invert Pitch the other way), its X the roll rate; RT fires. By default the throttle stick is the left one;
-/// Swap Flight Sticks trades the two pairs whole. Reads the pad as the game sees it, its radial dead zones already cut out
-/// (<see cref="PadDeadZones"/>).
+/// I26 Dual Stick (docs/pilot-flight.md "Dual Stick"): a standard pad's triggers and two sticks, laid out as the cars drive. RT is
+/// the throttle and LT the brake (in the air a rate on the commanded airspeed: let go, the setting holds); the steer stick's X is the
+/// rudder (as a car's steer) and its Y the pitch (pulled back nose up, pushed nose down, Flight Invert Pitch the other way); the roll
+/// stick's X is the roll rate and its Y stays the camera's pitch. By default the steer stick is the left one; Swap Flight Sticks trades
+/// them whole. Both sticks are square-gated (<see cref="SquareGate"/>) so a diagonal reaches full on both axes, as an RC
+/// transmitter's square gimbal does. Reads the pad as the game sees it, its radial dead zones already cut out (<see cref="PadDeadZones"/>).
 /// </summary>
 public static class DualStickFlight
 {
@@ -34,33 +34,44 @@ public static class DualStickFlight
     public static PhantomControls Next(PhantomControls c) => (PhantomControls)(((int)c + 1) % Names.Length);
 
     /// <summary>
-    /// The four axes, each −1..+1, signed as the pilot sees them: <see cref="Throttle"/> + more power, <see cref="Yaw"/> + nose
-    /// right, <see cref="Pitch"/> + nose up, <see cref="Roll"/> + right wing down; <see cref="Fire"/> RT held.
+    /// The four axes, each −1..+1, signed as the pilot sees them: <see cref="Throttle"/> + more power (RT), − brake (LT), <see cref="Yaw"/>
+    /// + nose right, <see cref="Pitch"/> + nose up, <see cref="Roll"/> + right wing down.
     /// </summary>
-    public readonly record struct Axes(float Throttle, float Yaw, float Pitch, float Roll, bool Fire);
+    public readonly record struct Axes(float Throttle, float Yaw, float Pitch, float Roll);
 
     /// <summary>
-    /// The throttle's own zone across the stick (its share of the travel, cut out and the rest stretched back): a full rudder held a
-    /// little off the horizontal leaves the power alone. The rudder's own zone does the same for a throttle push a little off the vertical.
+    /// The rudder's own zone across the steer stick (its share of the travel, cut out and the rest stretched back): a pull or push a
+    /// little off the vertical leaves the heading alone. Past it the square gate still gives a diagonal the full rudder.
     /// </summary>
-    public const float ThrottleZone = 0.25f, YawZone = 0.12f;
+    public const float YawZone = 0.12f;
     /// <summary>The pitch and roll's response: this share linear, the rest squared, so a nudge is a fine correction (10% of the stick
     /// ~4% of the rate, not the square's 1%) and full stick the full rate.</summary>
     public const float Linear = 0.3f;
-    /// <summary>RT fires from here (0..1, past the pad's trigger dead zone).</summary>
-    public const float FireAt = 0.3f;
 
-    /// <summary>The pad (dead zones applied) as the four axes and the trigger; <paramref name="swap"/>: Swap Flight Sticks.</summary>
+    /// <summary>The pad (dead zones applied) as the four axes; <paramref name="swap"/>: Swap Flight Sticks.</summary>
     public static Axes Map(in PadRaw p, bool swap, bool invertPitch)
     {
-        float tx = swap ? p.RightX : p.LeftX, ty = swap ? p.RightY : p.LeftY;
-        float fx = swap ? p.LeftX : p.RightX, fy = swap ? p.LeftY : p.RightY;
-        // a pad's Y is + down: up on the throttle stick is more power, back (down) on the flight stick nose up
-        float throttle = Square(Axial(-ty, ThrottleZone));
-        float yaw = Square(Axial(tx, YawZone));
-        float pitch = Curve(fy) * (invertPitch ? -1 : 1);
-        float roll = Curve(fx);
-        return new(throttle, yaw, pitch, roll, p.TriggerRight >= FireAt);
+        var (sx, sy) = SquareGate(swap ? p.RightX : p.LeftX, swap ? p.RightY : p.LeftY);
+        var (rx, _) = SquareGate(swap ? p.LeftX : p.RightX, swap ? p.LeftY : p.RightY);
+        // the triggers as the cars have them (the throttle row's "- Throttle": RT less LT, squared)
+        float throttle = Square(Math.Clamp(p.TriggerRight - p.TriggerLeft, -1f, 1f));
+        float yaw = Square(Axial(sx, YawZone));
+        // a pad's Y is + down: back on the steer stick is nose up
+        float pitch = Curve(sy) * (invertPitch ? -1 : 1);
+        float roll = Curve(rx);
+        return new(throttle, yaw, pitch, roll);
+    }
+
+    /// <summary>
+    /// A round-gated stick's position stretched out to the square an RC gimbal moves in: along an axis unchanged, at the 45° diagonal
+    /// (0.71, 0.71) becomes (1, 1). Each axis clamped to −1..+1.
+    /// </summary>
+    public static (float X, float Y) SquareGate(float x, float y)
+    {
+        float m = MathF.Max(MathF.Abs(x), MathF.Abs(y));
+        if (m <= 1e-6f) return (0, 0);
+        float k = MathF.Sqrt(x * x + y * y) / m;
+        return (Math.Clamp(x * k, -1f, 1f), Math.Clamp(y * k, -1f, 1f));
     }
 
     /// <summary>One axis with its own zone cut out and the rest stretched back to 1.</summary>
@@ -80,9 +91,20 @@ public static class DualStickFlight
         return MathF.Sign(v) * (Linear * a + (1f - Linear) * a * a);
     }
 
+    /// <summary>Where the camera's pitch row is bound on a pad (the port's preset: the right stick's Y).</summary>
+    private const int CameraPitchChannel = 4;   // "5thAxis"
+
     /// <summary>
-    /// Dual Stick takes the first pad's sticks and triggers for itself (<see cref="AxisControls"/>): the camera rows, and the throttle
-    /// and steer rows, read nothing from them while it flies, so no flight input also turns the view or works an old row.
+    /// The channel an axis row reads while Dual Stick flies (<see cref="AxisControls.Update"/>), or null where the flight has it. The first
+    /// pad's sticks and triggers are the flight's: the throttle and steer rows (<paramref name="drive"/>) read nothing from them, nor does
+    /// the camera's yaw. The camera's pitch keeps the roll stick's Y: the right stick's (its own binding), with the sticks swapped the
+    /// left's. Any other device or channel is read as bound.
     /// </summary>
-    public static bool Claims(int device, string channel) => device == 0 && VirtualStick.AnalogId(channel) is >= 0 and < VirtualStick.PresentAnalog;
+    public static string? Route(int device, string channel, bool drive, bool swap)
+    {
+        int id = VirtualStick.AnalogId(channel);
+        if (device != 0 || id is < 0 or >= VirtualStick.PresentAnalog) return channel;
+        if (drive || id != CameraPitchChannel) return null;
+        return swap ? VirtualStick.AnalogNames[0] : channel;   // "Down/Up": the left stick's Y
+    }
 }
